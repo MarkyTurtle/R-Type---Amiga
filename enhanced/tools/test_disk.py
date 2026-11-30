@@ -23,7 +23,7 @@
 """
 import os, re, struct, sys
 from unicorn import UC_HOOK_MEM_READ, UC_HOOK_MEM_WRITE, Uc, UC_ARCH_M68K, UC_MODE_BIG_ENDIAN, UC_HOOK_CODE
-from unicorn.m68k_const import (UC_M68K_REG_D3, UC_CPU_M68K_M68000, UC_M68K_REG_A1, UC_M68K_REG_A6, UC_M68K_REG_A7,
+from unicorn.m68k_const import (UC_M68K_REG_SR, UC_M68K_REG_D3, UC_CPU_M68K_M68000, UC_M68K_REG_A1, UC_M68K_REG_A6, UC_M68K_REG_A7,
                                 UC_M68K_REG_D0, UC_M68K_REG_D1, UC_M68K_REG_D2, UC_M68K_REG_PC)
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import floppy
@@ -161,7 +161,8 @@ class WritingFloppy(floppy.Floppy):
 
 def expected():
     rd = lambda n: open(os.path.join(FILES, n), 'rb').read()
-    exp = {1: (0x52300, rd('music_52300.bin')), 2: (0xA4, open(os.path.join(BUILD, 'game_low.bin'), 'rb').read()),
+    tfmx_bin = open(os.path.join(BUILD, 'tfmx.bin'), 'rb').read()   # the enhanced replay (src/tfmx.s)
+    exp = {1: (0x52300, tfmx_bin + rd('music_52300.bin')[len(tfmx_bin):]), 2: (0xA4, open(os.path.join(BUILD, 'game_low.bin'), 'rb').read()),
            3: (0x6000, rd('game_main_06000.bin')), 4: (0x4A300, rd('shared_4a300.bin'))}
     for n in range(8):                       # each level: parts A and B assembled together
         exp[6 + n] = (0x4A2E4, open(os.path.join(BUILD, 'level%d.bin' % (n + 1)), 'rb').read())
@@ -274,6 +275,60 @@ def main():
         changed = [k for k in range(len(now)) if now[k] != snapshot[k] and k not in (state, state + 1)]
         check(m.mem(dest, len(data)) == data, 'stage 2 LoadFile %d -> $%X: unpacked in place' % (fid, dest))
         check(not changed, '... stage 2 intact%s' % ('' if not changed else ' (changed at +$%X)' % changed[0]))
+
+    # 2b. the title music's player (src/tfmx.s) against the original's ------------------
+    def tfmx(music, frames=1500, like_68000=False):
+        """init, song 0 and frames calls of play -> (writes to the sound chip, bytes of code it
+        ran after writing them).  like_68000: Unicorn reuses translated code, so after the
+        original patches its own jmp it would run the old one (as a 68020 does); this
+        re-translates the code after every patch, as a 68000 behaves"""
+        from capstone import Cs, CS_ARCH_M68K, CS_MODE_BIG_ENDIAN, CS_MODE_M68K_000
+        md, size = Cs(CS_ARCH_M68K, CS_MODE_BIG_ENDIAN | CS_MODE_M68K_000), {}
+        u = Uc(UC_ARCH_M68K, UC_MODE_BIG_ENDIAN)
+        u.ctl_set_cpu_model(UC_CPU_M68K_M68000)
+        u.mem_map(0, 0x80000); u.mem_map(0xDFF000, 0x1000); u.mem_map(0xBFD000, 0x2000)
+        u.mem_write(0x52300, music); u.mem_write(0x400, bytes.fromhex('4E722700'))
+        chip, wrote, ran = [], set(), set()
+        code = (0x52320, 0x53768)
+        u.hook_add(UC_HOOK_MEM_WRITE, lambda uc, acc, a, n, v, ud: chip.append((a, n, v & ((1 << 8 * n) - 1))),
+                   begin=0xDFF000, end=0xDFFFFF)
+        def wr(uc, acc, a, n, v, ud):
+            wrote.update(range(a, a + n))
+            if like_68000:
+                uc.ctl_remove_cache(a & ~0xFFF, (a & ~0xFFF) + 0x1000)
+        u.hook_add(UC_HOOK_MEM_WRITE, wr, begin=code[0], end=code[1])
+        def ex(uc, a, n, ud):                    # (Unicorn gives only the opcode word's size)
+            if a not in size:
+                size[a] = next(md.disasm(bytes(uc.mem_read(a, 10)), a)).size
+            ran.update(range(a, a + size[a]))
+            if like_68000 and wrote & set(range(a, a + size[a])) and stop.get(a) != 'go':
+                stop[a] = 'go'; uc.emu_stop()   # patched: translate it again from here
+            elif stop.get(a) == 'go':
+                stop[a] = None
+        stop = {}
+        u.hook_add(UC_HOOK_CODE, ex, begin=code[0], end=code[1])
+        def call(entry, d0=0, d1=0):
+            u.reg_write(UC_M68K_REG_SR, 0x2700); u.reg_write(UC_M68K_REG_A7, 0x7FF00)
+            u.mem_write(0x7FF00, struct.pack('>L', 0x400))
+            u.reg_write(UC_M68K_REG_D0, d0); u.reg_write(UC_M68K_REG_D1, d1)
+            pc = entry
+            while pc != 0x400:
+                u.emu_start(pc, 0x400, count=5_000_000)
+                pc = u.reg_read(UC_M68K_REG_PC)
+                if pc != 0x400:
+                    u.ctl_remove_cache(pc & ~0xFFF, (pc & ~0xFFF) + 0x1000)
+        call(0x52334, 0x6FD28, 0x53768)                            # init: mdat, smpl
+        call(0x5232C, 0)                                           # song 0, the title tune
+        for _ in range(frames):
+            call(0x52324)                                          # play, once a frame
+        return chip, wrote & ran
+    o_chip, o_self = tfmx(open(os.path.join(FILES, 'music_52300.bin'), 'rb').read(), like_68000=True)
+    e_chip, e_self = tfmx(exp[1][1])
+    check(o_self and not e_self, "the title music's player no longer runs code it wrote (the original "
+          "patches %d bytes of its jmps, which a 68020 has already fetched)" % len(o_self))
+    check(o_chip == e_chip and len(o_chip) > 1000,
+          '... and plays the same as the original on a 68000: %d writes to the sound chip over '
+          '1500 frames, identical' % len(e_chip))
 
     # 3. the engine's LoadFile ----------------------------------------------------------
     for slow in (False, True):

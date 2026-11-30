@@ -77,9 +77,8 @@ after loading the engine.
      where the original's boot read ended, and squeezes their headers out. The boot file is the
      ZX0-packed title picture and font, then stage 2, so it is half the original's size and the
      read stays inside the memory the original game read into while the OS was still running.
-   - Turns the CPU caches off on Kickstart 2.0 and later (`CacheControl`). The game's code
-     modifies itself (the TFMX player writes its own `jmp` targets), so on a 68020 the
-     instruction cache ran stale code and the A1200 reset as the music started.
+   - Turns the CPU caches off on Kickstart 2.0 and later (`CacheControl`), as code that
+     modifies itself needs (and the original's TFMX player did: see below).
      Then it jumps to stage 2 with d0 = MemBase, d1 = MemLimit, d2 = the drive, d3 = exec's
      `AttnFlags`. Stage 2, taking the machine over, sets the VBR to 0 on a 68010 or later (the
      game writes its interrupt handlers to `$64`-`$80`) and, on a 68020/68030, the cache control
@@ -118,6 +117,19 @@ after loading the engine.
      4. The track is written back.
 
      The block never moves, so the file system's bitmap and directories are never touched.
+
+## The title music on a 68020 or later
+
+The original's TFMX replay dispatched its track, pattern and macro commands by writing the
+handler's address into the `jmp ($0).l` straight after the write. A 68020 or later has already
+fetched that `jmp`, cache or no cache, so the A1200 jumped to `$0` as the title music started
+(alert `8000 0004`, an illegal instruction). `src/tfmx.s` is the original's source with the
+three dispatches changed to push the address and `rts` to it: the same length and the same
+registers afterwards, and no code written. The music file is that replay followed by the
+original's samples and song. A scan of every other piece of code (the engine, stage 2, the
+title file's jingle player, all 16 level files) found nothing else that writes into its own
+code. `test_disk.py` runs both replays for 1500 frames and checks the enhanced one writes the
+same to the sound chip as the original does on a 68000, and never runs code it has written.
 
 ## The title menu and the cheats
 

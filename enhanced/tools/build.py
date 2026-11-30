@@ -57,6 +57,15 @@ def assemble(src, out, extra=()):
     return open(out, 'rb').read(), syms
 
 
+def music_file(orig):
+    """the title music: the enhanced TFMX replay (src/tfmx.s: its command dispatches no
+    longer write into its code, which a 68020+ runs stale), then the original's samples and
+    song as they are"""
+    player, _ = assemble(os.path.join(SRC, 'tfmx.s'), os.path.join(BUILD, 'tfmx.bin'))
+    assert orig[:0x20] == player[:0x20] and len(player) < len(orig)
+    return player + orig[len(player):]
+
+
 def level_file(n):
     """level n, parts A and B assembled together from the original sources (LEVEL_AB):
     A at $4A2E4 up to LevelAEnd, then B without the tiles nothing shows (LEVEL_TRIM)
@@ -230,7 +239,7 @@ def main():
     struct.pack_into('>L', hs, 0x190, ck)
     files = {
         fid['FID_BOOT']: ('boot', bytes(boot), org - len(pic_packed), False),
-        fid['FID_MUSIC']: ('music', rd('music_52300.bin'), 0x52300, True),
+        fid['FID_MUSIC']: ('music', music_file(rd('music_52300.bin')), 0x52300, True),
         fid['FID_GAMELOW']: ('game', game, 0xA4, True),
         fid['FID_GAMEMAIN']: ('graphics', rd('game_main_06000.bin'), 0x6000, True),
         fid['FID_SHARED']: ('title', rd('shared_4a300.bin'), 0x4A300, True),
