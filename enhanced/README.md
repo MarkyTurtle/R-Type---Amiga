@@ -67,7 +67,10 @@ after loading the engine.
 ## Booting and loading
 
 1. **Bootblock** (`src/boot.s`), with the OS still running, as the original's:
-   - Takes the largest block of fast/slow memory for the file cache.
+   - Takes the largest block of fast/slow memory for the file cache. With none, it takes the
+     largest block of chip memory and uses the part above `$80000` (the game itself uses the
+     first 512K): a basic A1200's 1.5MB, or the second 512K of a 1MB-chip A500 or A600. On a
+     512K-only machine there is no cache, as before.
    - Finds the drive it was booted from, by opening `trackdisk.device`'s units until one is the
      boot request's (as in the GnG enhanced bootblock). Kickstart 2.0 and later can boot from
      any drive.
@@ -249,4 +252,5 @@ save and load back.
 
 ## Still to check in WinUAE
 
-- A500 with 512K slow RAM (the file cache), an A1200, and booting from DF1 with Kickstart 2.0+.
+- A500 with 512K slow RAM (the file cache), and booting from DF1 with Kickstart 2.0+.
+- (A1200 tested: it runs; its cache, in chip memory above 512K, is new.)

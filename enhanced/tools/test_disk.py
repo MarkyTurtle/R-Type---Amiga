@@ -188,7 +188,12 @@ def main():
         if ck > 0xFFFFFFFF:
             ck = (ck & 0xFFFFFFFF) + 1
     check(bb[:4] == b'DOS\0' and ck == 0xFFFFFFFF, 'bootblock: DOS\\0 and its checksum right (Kickstart 1.3 boots it)')
-    for unit, version, attn in ((0, 34, 0x0000), (1, 40, 0x0003)):   # (1.3, 68000), (3.1, 68020)
+    # (drive, exec version, AttnFlags, memory: fast (address, size) or None, chip's largest block,
+    #  expected MemBase, MemLimit)
+    cases = ((0, 34, 0x0000, (0xC01230, 0x80000), None, 0xC00000, 0xC81230),   # A500 + 512K slow, 1.3
+             (1, 40, 0x0003, None, (0x41230, 0x1BEDD0), 0x80000, 0x200000),   # basic A1200, 3.1
+             (0, 34, 0x0000, None, (0x21230, 0x40000), 0, 0))                 # A500 512K, 1.3
+    for unit, version, attn, fast, chip, want_base, want_limit in cases:
         m = Machine(adf, unit=unit)
         m.u.mem_write(0x20000, bb)
         EXEC, BOOTREQ, NAME, DEVICE = 0x1000, 0x1300, 0x1200, 0x1100
@@ -212,8 +217,9 @@ def main():
             if name == 'CacheControl': caches.append((d0, d1))
             if name == 'AllocAbs':
                 claims.append((a1, d0)); uc.reg_write(UC_M68K_REG_D0, a1)
-            if name == 'AvailMem': uc.reg_write(UC_M68K_REG_D0, 0x80000)
-            if name == 'AllocMem': uc.reg_write(UC_M68K_REG_D0, 0xC01230)
+            if name in ('AvailMem', 'AllocMem'):
+                blk = fast if d1 & 4 else chip if d1 & 2 else None
+                uc.reg_write(UC_M68K_REG_D0, 0 if not blk else blk[1] if name == 'AvailMem' else blk[0])
             if name == 'OpenDevice':
                 ok = d0 in (0, 1)                                  # DF0 and DF1 connected
                 if ok: m.w32(a1 + 0x18, UNITS[d0])
@@ -237,11 +243,13 @@ def main():
         check(caches == ([] if version < 37 else [(0, 0xFFFFFFFF)]) and m.u.reg_read(UC_M68K_REG_D3) == attn,
               'bootblock, exec %d: %s, d3 = AttnFlags $%04X for stage 2'
               % (version, 'the caches off (CacheControl 0, all)' if version >= 37 else 'no CacheControl (1.3)', attn))
-        check(r[0] == org and r[1] == 0xC00000 and r[2] == 0xC81230 and r[3] == unit
+        check(r[0] == org and r[1] == want_base and r[2] == (want_limit if want_base else r[2]) and r[3] == unit
               and m.mem(base, len(boot)) == boot and base + len(boot) == 0x7A7A0
               and reads and min(a for a, _ in reads) >= 0x6EFA0 and max(a + n for a, n in reads) <= 0x7A7A0,
               'bootblock from DF%d: boot file read within $6EFA0-$7A7A0 and squeezed to $%X-$7A7A0, '
-              'stage 2 entered with MemBase $%X, MemLimit $%X, drive %d' % (unit, base, r[1], r[2], r[3]))
+              'stage 2 entered with MemBase $%X, MemLimit $%X, drive %d (%s)'
+              % (unit, base, r[1], r[2], r[3], 'slow memory' if fast else 'chip above 512K' if want_base
+                 else 'no memory for a cache'))
 
     # 2. stage 2 ------------------------------------------------------------------
     m = Machine(adf)
