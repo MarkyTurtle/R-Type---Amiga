@@ -6,17 +6,21 @@ usage: python3 -I tools/check_levelab.py [-v] [N ...]  (VASM = vasmm68k_mot; def
   -v lists the longs in A that fall in B's range but are not pointers, for review
 
 For each level:
-  1. A on its own, against B's labels moved by $1000: every long that changes must change by
-     exactly $1000 (a pointer into B), and nothing else may change. Prints how many.
+  1. A on its own, against B's labels moved by $1000000: every long that changes must change
+     by exactly that (a pointer into B), and nothing else may change. Prints how many.
   2. A and B together (LEVEL_AB), B straight after A's TEXT and DATA: A's bytes are the
      original's except for those pointers, now pointing into the moved B; B's bytes are the
      original level B file's, unchanged (B holds no pointers of its own).
+  3. The same without the tiles marked LEVEL_TRIM (as the enhanced build assembles it).
+  4. Every instruction in A (capstone): each absolute operand into B is a label (moves).
+  5. The level's music player(s), run in the original and the moved layout (Unicorn): the
+     same writes to the sound chip, so B's own addresses are all PC-relative.
 """
 import os, re, struct, subprocess, sys, tempfile
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 VASM = os.environ.get('VASM', 'vasmm68k_mot')
-DELTA = 0x1000
+DELTA = 0x1000000                       # (outside the 24-bit address space: no overlap)
 
 
 def asm(src_text, tmp, name, incs=()):
@@ -106,7 +110,69 @@ def check(n):
         same_t = t[b0:] == bytes(want) and t[:aend - 0x4A2E4] != b'' and tsyms['LevelAEnd'] == aend
         print('  trimmed: %d bytes of tiles left out%s' % (sum(l for _, l in trim), '' if same_t else '  FAIL'))
         ok &= same_t
+    # 4. every instruction in A: each absolute operand into B moved with it
+    from capstone import Cs, CS_ARCH_M68K, CS_MODE_BIG_ENDIAN, CS_MODE_M68K_000
+    md = Cs(CS_ARCH_M68K, CS_MODE_BIG_ENDIAN | CS_MODE_M68K_000)
+    end = 0x4D300 + len(orig_b)
+    nops, stuck = 0, []
+    for line in open(os.path.join(tmp, 'a.lst'), errors='replace'):
+        m = re.match(r'^00:([0-9A-F]{8}) ([0-9A-F]+)\s+\d+:\s+(\S+)', line)
+        if not m or m.group(3).startswith(('dc.', 'incbin', 'ds.', 'dcb')) or m.group(3).endswith(':'):
+            continue
+        adr, by = int(m.group(1), 16), bytes.fromhex(m.group(2))
+        ins = list(md.disasm(by, adr))
+        if not ins or re.match(r'^(b[a-z]*|db[a-z]*)$', ins[0].mnemonic):
+            continue
+        for mm in re.finditer(r'\$([0-9a-f]+)(\(pc\))?', ins[0].op_str):
+            v = int(mm.group(1), 16)          # (the listing is of A against the moved labels)
+            if not mm.group(2) and 0x4D300 <= v <= end:
+                nops += 1
+                stuck.append('$%05X %s %s' % (adr, ins[0].mnemonic, ins[0].op_str))   # a number
+            elif not mm.group(2) and 0x4D300 <= v - DELTA <= end:
+                nops += 1                     # a label into B: moved
+    print('  code: %d absolute operands into B, %s' % (nops, 'all labels' if not stuck else 'FAIL: ' + '; '.join(stuck)))
+    ok &= not stuck
+    # 5. the music player(s), run in both layouts: the same writes to the sound chip
+    #    (B's own addresses must be PC-relative)
+    lay = both if not trim else t
+    lsyms = syms if not trim else tsyms
+    for off in (0x44, 0x48) if n == 8 else (0x44,):
+        om, nm = struct.unpack_from('>L', orig_a, off)[0], struct.unpack_from('>L', lay, off)[0]
+        logs = [music(mem, mus, mus, hi) for mem, mus, hi in
+                (([(0x4A2E4, orig_a), (0x4D300, orig_b)], om, end),
+                 ([(0x4A2E4, lay)], nm, lsyms['LvEnd']))]
+        print('  music player $%05X: %d writes to the sound chip over 3 songs, %s'
+              % (om, len(logs[0]), 'the same moved' if logs[0] == logs[1] else 'FAIL: different moved'))
+        ok &= logs[0] == logs[1]
     return ok and same_b
+
+
+def music(mem, entry, lo, hi, frames=300):
+    """songs 0-2 of a level's player, each started and run for frames calls as UpdateMusic
+    does -> its writes to the custom chips, sample addresses relative to the player"""
+    from unicorn import Uc, UC_ARCH_M68K, UC_MODE_BIG_ENDIAN, UC_HOOK_MEM_WRITE
+    from unicorn.m68k_const import (UC_CPU_M68K_M68000, UC_M68K_REG_SR, UC_M68K_REG_A7,
+                                    UC_M68K_REG_D0, UC_M68K_REG_D1, UC_M68K_REG_D3, UC_M68K_REG_D4)
+    out = []
+    for song in range(3):
+        u = Uc(UC_ARCH_M68K, UC_MODE_BIG_ENDIAN)
+        u.ctl_set_cpu_model(UC_CPU_M68K_M68000)
+        u.mem_map(0, 0x80000); u.mem_map(0xDFF000, 0x1000); u.mem_map(0xBFD000, 0x2000)
+        for a, d in mem:
+            u.mem_write(a, d)
+        u.mem_write(0x400, bytes.fromhex('4E722700'))       # stop #$2700
+        def w(uc, acc, a, size, v, ud):
+            v &= (1 << 8 * size) - 1
+            out.append((a, size, ('B', v - lo) if size == 4 and lo <= v < hi else v))
+        u.hook_add(UC_HOOK_MEM_WRITE, w, begin=0xDFF000, end=0xDFFFFF)
+        for k in range(frames + 1):
+            u.reg_write(UC_M68K_REG_SR, 0x2700); u.reg_write(UC_M68K_REG_A7, 0x7FF00)
+            u.mem_write(0x7FF00, struct.pack('>L', 0x400))
+            for r, v in zip((UC_M68K_REG_D0, UC_M68K_REG_D1, UC_M68K_REG_D3, UC_M68K_REG_D4),
+                            (0, song, 0xFFFFFFFF, 0) if k == 0 else (0, 2, 2, 0)):
+                u.reg_write(r, v)
+            u.emu_start(entry, 0x400, count=2_000_000)
+    return out
 
 
 def main():
