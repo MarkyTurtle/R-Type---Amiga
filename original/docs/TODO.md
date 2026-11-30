@@ -28,6 +28,8 @@ State on 27 Nov 2026. All 13 sources reassemble byte-identical (`tools/verify.py
 - [x] **Level 3** (the battleship): the scroll script moves the 26-row map in x and y; parts are map cells patched in and out (`PatchMap`) plus invisible targets that follow the scroll. The rear tower's stages fall due at 0, 196, 220, 280, 340 and 440 damage once it has taken 80.
 - [x] **Unnamed labels**: none left in the level files or `game.s` (`tools/localise_labels.py` turns branch labels local, `tools/format_waves.py` lays out the wave lists). `shared.s` and `stage2.s` are fully named too.
 - [x] **Code hidden as data**: level 4's Geld routines, reached only through a pointer table, are code again.
+- [x] **Original bugs the enhanced build fixes** (under `ENHANCED`, which only `enhanced/tools/build.py` defines): level 8's core animation used a long with bit 30 set as an address (wrong on a 68020); level 7's SonarMuzzles stops part way through its 16 directions and the original read on into the zeros after part A.
+- [ ] **Level 7: the object list loops** in the emulator (`enhanced/tools/level_run.py 7`): at frame 5697, with the ship invincible and parked where it starts, `UpdateObjects` never finishes. The same with the original files, so not the enhanced build; not yet known whether a real game can get there.
 
 ## 3. Data and assets
 

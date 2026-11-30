@@ -76,6 +76,7 @@ def level_file(n):
         f.write('; level %d, parts A and B together (written by tools/build.py)\n'
                 'LEVEL_AB        equ     1\n'
                 'LEVEL_TRIM      equ     1               ; (leave out the tiles nothing shows)\n'
+                'ENHANCED        equ     1               ; (the enhanced fixes in the level code)\n'
                 '                include "level%d.s"\n'
                 '                include "level%d_b.s"\n' % (n, n, n))
     data, syms = assemble(src, os.path.join(BUILD, 'level%d.bin' % n),

@@ -1819,6 +1819,11 @@ SonarMuzzles:
                 dc.w    $0009,$0004,$000B,$0003,$000E,$0001,$0010,$0003
                 dc.w    $0010,$0005,$0001,$0005,$0002,$0003,$0003,$0001
                 dc.w    $0006,$0003,$0000
+                ifd     ENHANCED                ; (enhanced: the rest of the 16 directions.
+                dc.w    $0000,$0000,$0000,$0000,$0000   ;  The table stops part way; the
+                dc.w    $0000,$0000,$0000,$0000,$0000   ;  original read on into the zeros
+                dc.w    $0000,$0000,$0000               ;  after it, here level B's tiles)
+                endc
 LevelAEnd:                               ; (the end of TEXT and DATA)
                 ifnd    LEVEL_AB                ; on its own: the padding to the end
                                                 ;  of its tracks, byte for byte

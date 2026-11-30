@@ -134,6 +134,28 @@ title file's jingle player, all 16 level files) found nothing else that writes i
 code. `test_disk.py` runs both replays for 1500 frames and checks the enhanced one writes the
 same to the sound chip as the original does on a 68000, and never runs code it has written.
 
+## Level 8's boss on a 68020 or later
+
+Level 8's core animation is a list of map blocks, one long each; bit 30 of a long marks the
+step that releases a Win. The level code tested the bit and then used the long as the
+block's address, bit 30 and all. A 68000 has 24 address lines and ignores the top byte; a
+68020 (the A1200's) has 32, so the address was `$4004AED6` and the Bydo core's opening went
+wrong as soon as it started. The enhanced build clears the bit as it tests it (`bclr` in
+place of `btst`, the same size): `level8.s` under `ENHANCED`, which `tools/build.py` defines.
+
+## The levels against the original
+
+`tools/level_run.py` runs each level in the emulator twice on the same engine: once from the
+original files (part A at `$4A2E4`, part B at `$4D300`), once from the enhanced level file.
+The ship is invincible and the level scrolls to its boss. After every frame it compares all of
+memory: the engine's variables, the 41 objects, the level's own variables, the map as the
+level changes it, the tiles, the wave list. A long that differs passes only when it is a
+pointer into the level that points at the same thing in both layouts. It also stops on any
+read past the end of the original's part A, into the zeros that the enhanced file leaves out
+(level 7's Sonar did that: its muzzle table now has the zeros it read). All 8 levels are the
+same for 5690 frames, each scrolled to its boss. CI runs 2500 frames of each. The emulator's
+addresses are 32 bits, like a 68020's, which is how the level 8 pointer above was found.
+
 ## The title menu and the cheats
 
 The title now types **`start game`** and **`options`** where "press fire to start" was. Up and

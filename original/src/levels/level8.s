@@ -155,7 +155,11 @@ BossArea:
                 move.b  #$4,(StepTimer).l
                 movea.l (CoreAnimPtr).l,a4
                 move.l  (a4)+,d7                ; next block
+                ifd     ENHANCED                ; (enhanced: clear bit 30 as well, for the
+                bclr    #$1E,d7                 ;  movea.l below - a 68020 uses all 32 bits
+                else                            ;  of an address, a 68000 only 24)
                 btst    #$1E,d7                 ; bit 30: a Win step
+                endc
                 beq.b   .4A50C
                 eori.b  #$FF,(WinToggle).l      ; every other one
                 bne.b   .4A50C
