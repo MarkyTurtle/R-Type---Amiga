@@ -12,7 +12,7 @@
 ;     drive (the early startup menu).  Every later read (stage 2, the game)
 ;     uses that drive.
 ;  4. reads the boot file (the packed title picture + font, then stage 2)
-;     with trackdisk CMD_READ: its blocks - stored in one run from block 2 -
+;     with trackdisk CMD_READ, into memory claimed from exec (AllocAbs): its blocks - stored in one run from block 2 -
 ;     go to BOOT_RAW, so that they end at $7A7A0 (where the original's boot
 ;     read ended), then the motor off, and the OFS block headers are
 ;     squeezed out: the file's bytes moved up to end at $7A7A0
@@ -29,6 +29,7 @@
                 include "layout.i"
 
 _LVOAllocMem    equ     -198
+_LVOAllocAbs    equ     -204
 _LVOAvailMem    equ     -216
 _LVODoIO        equ     -456
 _LVOCacheControl equ    -648            ; (exec 37+)
@@ -90,6 +91,16 @@ BootEntry:
                 moveq   #0,d7                   ; none: DF0
 .found:         lea     $30(a7),a7
         ; --- read the boot file ---------------------------------------------
+        ; its blocks go to a fixed place while the OS still runs: claim it from
+        ; exec first (AllocAbs), so nothing of the OS is there.  (On a 512K
+        ; Kickstart 1.3 machine it is free anyway; Kickstart 3.1 on 2MB lays
+        ; its memory out differently, and the A1200 crashed with an OS task's
+        ; illegal instruction.)  If it can't be had, read there as before.
+                move.l  #BOOT_BLOCKS*512,d0
+                lea     BOOT_RAW,a1
+                movem.l d5-d7,-(a7)
+                jsr     _LVOAllocAbs(a6)
+                movem.l (a7)+,d5-d7
                 movea.l a5,a1
                 move.w  #CMD_READ,IO_COMMAND(a1)
                 move.l  #BOOT_RAW,IO_DATA(a1)

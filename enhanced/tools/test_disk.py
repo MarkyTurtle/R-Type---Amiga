@@ -195,8 +195,8 @@ def main():
         m.w32(4, EXEC)
         m.w16(EXEC + 0x14, version); m.w16(EXEC + 0x128, attn)
         stubs = {EXEC - 216: 'AvailMem', EXEC - 198: 'AllocMem', EXEC - 444: 'OpenDevice', EXEC - 456: 'DoIO',
-                 EXEC - 648: 'CacheControl'}
-        caches = []
+                 EXEC - 648: 'CacheControl', EXEC - 204: 'AllocAbs'}
+        caches, claims = [], []
         for a in stubs:
             m.w16(a, 0x4E75)                                       # rts
         m.u.mem_write(NAME, b'trackdisk.device\0')
@@ -209,6 +209,8 @@ def main():
                 return
             d0, d1, a1 = (uc.reg_read(r) for r in (UC_M68K_REG_D0, UC_M68K_REG_D1, UC_M68K_REG_A1))
             if name == 'CacheControl': caches.append((d0, d1))
+            if name == 'AllocAbs':
+                claims.append((a1, d0)); uc.reg_write(UC_M68K_REG_D0, a1)
             if name == 'AvailMem': uc.reg_write(UC_M68K_REG_D0, 0x80000)
             if name == 'AllocMem': uc.reg_write(UC_M68K_REG_D0, 0xC01230)
             if name == 'OpenDevice':
@@ -228,6 +230,9 @@ def main():
         m.u.reg_write(UC_M68K_REG_A7, 0x7FF00)
         m.u.emu_start(0x2000C, org, count=5_000_000)
         r = [m.u.reg_read(x) for x in (UC_M68K_REG_PC, UC_M68K_REG_D0, UC_M68K_REG_D1, UC_M68K_REG_D2)]
+        check(claims and all(a <= ra and ra + rn <= a + n for ra, rn in reads for a, n in claims[:1]),
+              'bootblock: the memory it reads into claimed from exec first (AllocAbs $%X, $%X bytes)'
+              % (claims[0] if claims else (0, 0)))
         check(caches == ([] if version < 37 else [(0, 0xFFFFFFFF)]) and m.u.reg_read(UC_M68K_REG_D3) == attn,
               'bootblock, exec %d: %s, d3 = AttnFlags $%04X for stage 2'
               % (version, 'the caches off (CacheControl 0, all)' if version >= 37 else 'no CacheControl (1.3)', attn))

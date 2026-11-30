@@ -131,11 +131,6 @@ Stage2Entry:
                 addi.l  #MUSIC_SIZE,d0          ; free memory after the music
 .nofast:        move.l  d0,CacheBase            ; -> game track cache start
                 move.l  d1,MemLimit
-        ; unpack the title picture + font (packed in the boot file, just
-        ; before stage 2) to the screen, out of the way of the disk data
-                lea     (PIC_PACKED).l,a0
-                lea     (SCREEN).l,a1
-                bsr.w   zx0_decompress
                 move.w  #$FF00,(CUSTOM+POTGO).l ; joystick button 2 lines as outputs
                 move.l  #Supervisor,($80).l     ; TRAP #0 vector
                 trap    #0                      ; never returns
@@ -203,6 +198,13 @@ Supervisor:     move.w  #$2000,sr
                 move.l  #Level3Int,($6C).l      ; vertical blank
                 movea.l #STACK_TOP,a7
                 move.l  a7,SavedStack
+        ; unpack the title picture + font (packed in the boot file, just
+        ; before stage 2) to the screen, out of the way of the disk data.
+        ; (enhanced: only now, with the machine taken over - the OS may
+        ; have been using that memory, as Kickstart 3.1 on 2MB does)
+                lea     (PIC_PACKED).l,a0
+                lea     (SCREEN).l,a1
+                bsr.w   zx0_decompress
                 bsr.w   InitDisplay
                 move.l  #CopperList,(CUSTOM+COP1LCH).l
                 clr.w   (CUSTOM+COPJMP1).l

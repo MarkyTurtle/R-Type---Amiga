@@ -71,7 +71,9 @@ after loading the engine.
    - Finds the drive it was booted from, by opening `trackdisk.device`'s units until one is the
      boot request's (as in the GnG enhanced bootblock). Kickstart 2.0 and later can boot from
      any drive.
-   - Reads the boot file's blocks (from block 2) with `CMD_READ` so that they end at `$7A7A0`,
+   - Reads the boot file's blocks (from block 2) with `CMD_READ`, into memory it first claims
+     from exec (`AllocAbs`, so no part of the OS is there: Kickstart 3.1 on 2MB lays its
+     memory out differently from 1.3 on 512K), so that they end at `$7A7A0`,
      where the original's boot read ended, and squeezes their headers out. The boot file is the
      ZX0-packed title picture and font, then stage 2, so it is half the original's size and the
      read stays inside the memory the original game read into while the OS was still running.
@@ -84,8 +86,8 @@ after loading the engine.
      register to 0 as well.
 2. **Stage 2** (`src/stage2.s`, the original's apart from loading; the build places it to end
    at `$7A7A0`):
-   - Unpacks the title picture and font to `$35FA0` (the original copied them) and takes the
-     machine over.
+   - Takes the machine over, and only then unpacks the title picture and font to `$35FA0` (the
+     original copied them there while the OS still ran).
    - Its VBL handler acknowledges only its own interrupt bits. The original's cleared every
      pending bit, DSKBLK included, and the byte loader waits for DSKBLK, so the loads never
      finished. It still runs during the engine's first loads (high scores, title file).
