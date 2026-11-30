@@ -6,8 +6,9 @@
 ;  1. bitplane/copper DMA off, COLOR00 black
 ;  2. the largest block of fast/slow memory for the game's file cache
 ;     (AvailMem/AllocMem, MemBase 64K aligned, MemLimit its end); with none,
-;     the largest block of chip memory, the part above $80000 (the game uses
-;     the first 512K): a basic A1200's 1.5MB, a 1MB-chip A500's or A600's 512K
+;     after the boot file is read (step 4), the largest block of chip memory,
+;     the part above $80000 (the game uses the first 512K): a basic A1200's
+;     1.5MB, a 1MB-chip A500's or A600's 512K
 ;  3. the drive booted from: trackdisk.device's units 3..0 are opened in turn
 ;     (an IORequest on the stack) until one is the boot IORequest's unit (DF0
 ;     if none is).  Kickstart 1.3 boots only from DF0; 2.0 and later from any
@@ -74,28 +75,6 @@ BootEntry:
                 add.l   d0,d6                   ; MemLimit
                 clr.w   d0
                 move.l  d0,d5                   ; MemBase (64K aligned) or 0
-                bne.b   .mem_done
-        ; no fast or slow memory: chip memory above the game's 512K
-                move.l  #MEMF_CHIP|MEMF_LARGEST,d1
-                jsr     _LVOAvailMem(a6)
-                move.l  d0,d6                   ; size
-                move.l  #MEMF_CHIP,d1
-                jsr     _LVOAllocMem(a6)        ; -> address (0: none)
-                tst.l   d0
-                beq.b   .no_mem
-                add.l   d0,d6                   ; its end: MemLimit
-                cmpi.l  #GAME_TOP,d0
-                bcc.b   .above
-                move.l  #GAME_TOP,d0            ; (the part below is the game's)
-.above:         addi.l  #$FFFF,d0               ; 64K aligned, up: inside the block
-                clr.w   d0
-                cmp.l   d6,d0
-                bcc.b   .no_mem                 ; nothing above $80000 (512K chip)
-                move.l  d0,d5                   ; MemBase
-                bra.b   .mem_done
-.no_mem:        moveq   #0,d5                   ; no cache
-                moveq   #0,d6
-.mem_done:
         ; --- the drive booted from (as the GnG enhanced bootblock) ----------
                 movea.l IO_UNIT(a5),a3          ; the boot unit
                 movea.l IO_DEVICE(a5),a4
@@ -139,6 +118,33 @@ BootEntry:
                 clr.l   IO_LENGTH(a1)           ; motor off
                 jsr     _LVODoIO(a6)
                 movem.l (a7)+,d5-d7
+        ; --- no fast or slow memory: chip memory above the game's 512K ------
+        ; only now, with the drive opened and the boot file read: taking the
+        ; largest chip block leaves the OS little or none, and Kickstart 1.x's
+        ; trackdisk.device allocates chip buffers when a unit is opened without
+        ; checking (a 512K A500 halted, purple screen)
+                tst.l   d5
+                bne.b   .mem_done
+                move.l  #MEMF_CHIP|MEMF_LARGEST,d1
+                jsr     _LVOAvailMem(a6)
+                move.l  d0,d6                   ; size
+                move.l  #MEMF_CHIP,d1
+                jsr     _LVOAllocMem(a6)        ; -> address (0: none)
+                tst.l   d0
+                beq.b   .no_mem
+                add.l   d0,d6                   ; its end: MemLimit
+                cmpi.l  #GAME_TOP,d0
+                bcc.b   .above
+                move.l  #GAME_TOP,d0            ; (the part below is the game's)
+.above:         addi.l  #$FFFF,d0               ; 64K aligned, up: inside the block
+                clr.w   d0
+                cmp.l   d6,d0
+                bcc.b   .no_mem                 ; nothing above $80000 (512K chip)
+                move.l  d0,d5                   ; MemBase
+                bra.b   .mem_done
+.no_mem:        moveq   #0,d5                   ; no cache
+                moveq   #0,d6
+.mem_done:
         ; --- the caches off (Kickstart 2.0 and later) --------------------
                 cmpi.w  #37,LIB_VERSION(a6)
                 bcs.b   .nocache
