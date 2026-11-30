@@ -23,7 +23,7 @@
 """
 import os, re, struct, sys
 from unicorn import UC_HOOK_MEM_READ, UC_HOOK_MEM_WRITE, Uc, UC_ARCH_M68K, UC_MODE_BIG_ENDIAN, UC_HOOK_CODE
-from unicorn.m68k_const import (UC_CPU_M68K_M68000, UC_M68K_REG_A1, UC_M68K_REG_A6, UC_M68K_REG_A7,
+from unicorn.m68k_const import (UC_M68K_REG_D3, UC_CPU_M68K_M68000, UC_M68K_REG_A1, UC_M68K_REG_A6, UC_M68K_REG_A7,
                                 UC_M68K_REG_D0, UC_M68K_REG_D1, UC_M68K_REG_D2, UC_M68K_REG_PC)
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import floppy
@@ -187,13 +187,16 @@ def main():
         if ck > 0xFFFFFFFF:
             ck = (ck & 0xFFFFFFFF) + 1
     check(bb[:4] == b'DOS\0' and ck == 0xFFFFFFFF, 'bootblock: DOS\\0 and its checksum right (Kickstart 1.3 boots it)')
-    for unit in (0, 1):
+    for unit, version, attn in ((0, 34, 0x0000), (1, 40, 0x0003)):   # (1.3, 68000), (3.1, 68020)
         m = Machine(adf, unit=unit)
         m.u.mem_write(0x20000, bb)
         EXEC, BOOTREQ, NAME, DEVICE = 0x1000, 0x1300, 0x1200, 0x1100
         UNITS = [0x1400 + 0x40 * k for k in range(4)]
         m.w32(4, EXEC)
-        stubs = {EXEC - 216: 'AvailMem', EXEC - 198: 'AllocMem', EXEC - 444: 'OpenDevice', EXEC - 456: 'DoIO'}
+        m.w16(EXEC + 0x14, version); m.w16(EXEC + 0x128, attn)
+        stubs = {EXEC - 216: 'AvailMem', EXEC - 198: 'AllocMem', EXEC - 444: 'OpenDevice', EXEC - 456: 'DoIO',
+                 EXEC - 648: 'CacheControl'}
+        caches = []
         for a in stubs:
             m.w16(a, 0x4E75)                                       # rts
         m.u.mem_write(NAME, b'trackdisk.device\0')
@@ -205,6 +208,7 @@ def main():
             if not name:
                 return
             d0, d1, a1 = (uc.reg_read(r) for r in (UC_M68K_REG_D0, UC_M68K_REG_D1, UC_M68K_REG_A1))
+            if name == 'CacheControl': caches.append((d0, d1))
             if name == 'AvailMem': uc.reg_write(UC_M68K_REG_D0, 0x80000)
             if name == 'AllocMem': uc.reg_write(UC_M68K_REG_D0, 0xC01230)
             if name == 'OpenDevice':
@@ -224,6 +228,9 @@ def main():
         m.u.reg_write(UC_M68K_REG_A7, 0x7FF00)
         m.u.emu_start(0x2000C, org, count=5_000_000)
         r = [m.u.reg_read(x) for x in (UC_M68K_REG_PC, UC_M68K_REG_D0, UC_M68K_REG_D1, UC_M68K_REG_D2)]
+        check(caches == ([] if version < 37 else [(0, 0xFFFFFFFF)]) and m.u.reg_read(UC_M68K_REG_D3) == attn,
+              'bootblock, exec %d: %s, d3 = AttnFlags $%04X for stage 2'
+              % (version, 'the caches off (CacheControl 0, all)' if version >= 37 else 'no CacheControl (1.3)', attn))
         check(r[0] == org and r[1] == 0xC00000 and r[2] == 0xC81230 and r[3] == unit
               and m.mem(base, len(boot)) == boot and base + len(boot) == 0x7A7A0
               and reads and min(a for a, _ in reads) >= 0x6EFA0 and max(a + n for a, n in reads) <= 0x7A7A0,

@@ -125,6 +125,7 @@ TRACK_BYTES     equ     $1750
 ;------------------------------------------------------------------------------
 Stage2Entry:
                 move.w  d2,BootDrive            ; the drive the disk is in
+                move.w  d3,CpuFlags             ; exec's AttnFlags (the bootblock)
                 move.l  d0,MemBase              ; music goes here if non-zero
                 beq.b   .nofast
                 addi.l  #MUSIC_SIZE,d0          ; free memory after the music
@@ -172,6 +173,21 @@ CheckAbort:     bsr.w   ReadKey
 ; Supervisor - TRAP #0 target: take over the hardware and run the sequence
 ;------------------------------------------------------------------------------
 Supervisor:     move.w  #$2000,sr
+        ; a 68010 or later finds the vectors through the VBR, which need not be 0
+        ; (the game writes its handlers to $64-$80); a 68020/68030 also has an
+        ; instruction cache (the bootblock turned it off on Kickstart 2.0+,
+        ; this covers 1.3 too).  The instructions are 68010+, so as words.
+                move.w  CpuFlags,d0
+                btst    #0,d0                   ; AFB_68010 (set for every later CPU)
+                beq.b   .cpu_done
+                moveq   #0,d1
+                dc.l    $4E7B1801               ; movec d1,vbr
+                btst    #1,d0                   ; AFB_68020
+                beq.b   .cpu_done
+                btst    #3,d0                   ; AFB_68040: its caches need a push
+                bne.b   .cpu_done               ;  first (CacheControl did that)
+                dc.l    $4E7B1002               ; movec d1,cacr: caches off
+.cpu_done:
                 move.w  #$7FFF,(CUSTOM+DMACON).l
                 move.w  #$7FFF,(CUSTOM+INTENA).l
                 lea     (CUSTOM).l,a6
@@ -484,6 +500,7 @@ Level2Int:
                 rte
 
 KeyLast:        dc.w    0               ; last key-down code reported
+CpuFlags:       dc.w    0               ; exec's AttnFlags, from the bootblock
 KeyRaw:         dc.b    0               ; raw byte from CIA-A SDR
                 dc.b    0
                 dc.w    0

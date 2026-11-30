@@ -75,7 +75,13 @@ after loading the engine.
      where the original's boot read ended, and squeezes their headers out. The boot file is the
      ZX0-packed title picture and font, then stage 2, so it is half the original's size and the
      read stays inside the memory the original game read into while the OS was still running.
-     Then it jumps to stage 2 with d0 = MemBase, d1 = MemLimit, d2 = the drive.
+   - Turns the CPU caches off on Kickstart 2.0 and later (`CacheControl`). The game's code
+     modifies itself (the TFMX player writes its own `jmp` targets), so on a 68020 the
+     instruction cache ran stale code and the A1200 reset as the music started.
+     Then it jumps to stage 2 with d0 = MemBase, d1 = MemLimit, d2 = the drive, d3 = exec's
+     `AttnFlags`. Stage 2, taking the machine over, sets the VBR to 0 on a 68010 or later (the
+     game writes its interrupt handlers to `$64`-`$80`) and, on a 68020/68030, the cache control
+     register to 0 as well.
 2. **Stage 2** (`src/stage2.s`, the original's apart from loading; the build places it to end
    at `$7A7A0`):
    - Unpacks the title picture and font to `$35FA0` (the original copied them) and takes the

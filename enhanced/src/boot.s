@@ -16,8 +16,12 @@
 ;     go to BOOT_RAW, so that they end at $7A7A0 (where the original's boot
 ;     read ended), then the motor off, and the OFS block headers are
 ;     squeezed out: the file's bytes moved up to end at $7A7A0
-;  5. jumps to stage 2 (STAGE2_ORG) with d0 = MemBase, d1 = MemLimit,
-;     d2 = the drive
+;  5. the CPU caches off (Kickstart 2.0+: CacheControl): the game's code
+;     modifies itself (the TFMX player patches its own jmp targets), which a
+;     68020's instruction cache would run stale (the A1200 reset as the music
+;     started).  Kickstart 1.3 turns no caches on.
+;  6. jumps to stage 2 (STAGE2_ORG) with d0 = MemBase, d1 = MemLimit,
+;     d2 = the drive, d3 = exec's AttnFlags (the CPU: stage 2 sets the VBR)
 ;
 ; BOOT_RAW, BOOT_BLOCKS, BOOT_LAST (bytes in its last block) and STAGE2_ORG
 ; come from the build (build/layout.i).
@@ -27,6 +31,9 @@
 _LVOAllocMem    equ     -198
 _LVOAvailMem    equ     -216
 _LVODoIO        equ     -456
+_LVOCacheControl equ    -648            ; (exec 37+)
+LIB_VERSION     equ     $14
+AttnFlags       equ     $128
 _LVOOpenDevice  equ     -444
 MEMF_FAST       equ     $00004
 MEMF_LARGEST    equ     $20000
@@ -95,6 +102,13 @@ BootEntry:
                 clr.l   IO_LENGTH(a1)           ; motor off
                 jsr     _LVODoIO(a6)
                 movem.l (a7)+,d5-d7
+        ; --- the caches off (Kickstart 2.0 and later) --------------------
+                cmpi.w  #37,LIB_VERSION(a6)
+                bcs.b   .nocache
+                moveq   #0,d0                   ; no cache bits on,
+                moveq   #-1,d1                  ; for every cache
+                jsr     _LVOCacheControl(a6)
+.nocache:       move.w  AttnFlags(a6),d4        ; the CPU, for stage 2
         ; --- the block headers out: each block's bytes moved up -------------
                 lea     BOOT_RAW+(BOOT_BLOCKS-1)*512+24+BOOT_LAST,a0
                 lea     BOOT_END,a1
@@ -109,6 +123,8 @@ BootEntry:
                 move.l  d5,d0                   ; MemBase
                 move.l  d6,d1                   ; MemLimit
                 move.l  d7,d2                   ; the drive
+                moveq   #0,d3
+                move.w  d4,d3                   ; AttnFlags
                 jmp     STAGE2_ORG
 
                 ifgt    *-1024
