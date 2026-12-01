@@ -29,7 +29,7 @@ State on 27 Nov 2026. All 13 sources reassemble byte-identical (`tools/verify.py
 - [x] **Unnamed labels**: none left in the level files or `game.s` (`tools/localise_labels.py` turns branch labels local, `tools/format_waves.py` lays out the wave lists). `shared.s` and `stage2.s` are fully named too.
 - [x] **Code hidden as data**: level 4's Geld routines, reached only through a pointer table, are code again.
 - [x] **Original bugs the enhanced build fixes** (under `ENHANCED`, which only `enhanced/tools/build.py` defines): level 8's core animation used a long with bit 30 set as an address (wrong on a 68020); level 7's SonarMuzzles stops part way through its 16 directions and the original read on into the zeros after part A.
-- [ ] **Level 7: the object list loops** in the emulator (`enhanced/tools/level_run.py 7`): at frame 5697, with the ship invincible and parked where it starts, `UpdateObjects` never finishes. The same with the original files, so not the enhanced build; not yet known whether a real game can get there.
+- [ ] **Level 7: the object list loops** in the emulator (`enhanced/tools/level_run.py 7`): at frame 5697, with the ship invincible and parked where it starts, `UpdateObjects` never finishes. The same with the original files, so not the enhanced build; not yet known whether a real game can get there. Possibly related to the invincibility crash at stage 1's boss (section 7).
 
 ## 3. Data and assets
 
@@ -85,6 +85,7 @@ The `original/` sources stay byte-identical; changes go in a separate `enhanced/
      - **Merge duplicate tiles**: stage 1 has 36 (4.5K), stage 6 228 (28.5K, 124 of them blank), others 3-48. Renumber the map, map patches, `PatchMap` blocks, level code's cell lists and stage 1's tile animations.
      - **Resample stage 1's music samples** to 3/4 rate (~2.5K; adjust the period table).
      - **BOB frames no animation or code uses**: union of each object's animations and the frames its code sets; probably a few K.
+   - [ ] **Invincibility: a crash at stage 1's boss** (seen in WinUAE, Dec 2026). The boss scrolls towards the ship; with invincibility on the ship doesn't die when it's caught, and the game crashed there. Probably the same kind of thing as level 7's object-list loop in the emulator (section 2), which also only happens with the ship invincible: the game never expected the ship to survive that. To look at: what the ship hits there (the boss, the map, or being pushed off the screen) and what then goes wrong; maybe invincibility should still let the ship die when it's crushed.
 3. [x] **The cheats**, on the options page: infinite lives, invincibility, start stage (1-8), full weapons (the Force at full strength, both Bits, the missiles, a chosen laser), the stage-skip key. A game with cheats gets no high-score place.
 4. **CD32 pad support** as the enhanced controller option. The original already reads button 2 (or Space) for the Force, as the arcade does, so the option adds the pad's extra buttons (read through the CD32 pad's serial protocol on port 2) for a third function, such as charging the beam or autofire.
 
