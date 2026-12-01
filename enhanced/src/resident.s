@@ -34,6 +34,7 @@
                 jmp     (ClearPfHook).l
                 jmp     (LoadDisplay).l
                 jmp     (SwapHook).l
+                jmp     (FrameDoneHook).l
 
 RES_IN_FIRE     equ     4               ; (menu.s: IN_FIRE)
 
@@ -199,6 +200,15 @@ SwapHook:
 .o:             subq.w  #$1,(FlipCountdown).l
                 jmp     (SwapScreens+6).l
 
+; FrameDoneHook: FrameDone (jumped to), in place of its st.b FrameReady: in
+; play the scroller draws the frame (twice, for 50 Hz) and sets it
+FrameDoneHook:
+                tst.b   (DispMode).l
+                beq.b   .o
+                jmp     (DJ_FRAMEDONE).l
+.o:             st.b    (FrameReady).l
+                jmp     (FrameDone+6).l
+
 ; LoadDisplay: LoadLevel, after the level's file: the scroller's
 LoadDisplay:
                 movem.l d0-d7/a0-a6,-(a7)
@@ -220,6 +230,7 @@ Weapons:        dc.b    0               ; 0 off, 1-3 = LaserType + 1
 CheatUsed:      dc.b    0               ; this game had a cheat on
 DispMode:       dc.b    0               ; a level is playing: the scroller draws
                 even
+DrawKey:        dc.l    0,0,0           ; the draw being made: its call, a0, a3
 
                 include "display.s"             ; the clipped BOB blits
 ResEnd:

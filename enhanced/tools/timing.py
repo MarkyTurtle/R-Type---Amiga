@@ -92,15 +92,17 @@ class Machine:
         self.traps = mc.traps
         self.end_obj = mc.create_execute_end('end')
         self.frame_done = []
-        def done(op, pc):
-            self.mem.w8(g['FrameReady'], 0xFF)          # (the st.b it replaces)
+        rs = syms('resident.bin.lst')
+        hook = rs['FrameDoneHook']
+        def done(op, pc):                               # (the jump table's jmp it replaces)
             self.frame_done.append(self.t)
+            self.cpu.w_pc(hook)
             return None
         def int_end(op, pc):
             return self.end_obj
-        fd = g['FrameDone']
-        assert mem.r16(fd) == 0x50F9                    # st.b (FrameReady).l
-        mem.w16(fd, 0xA000 | self.traps.alloc(done)); mem.w16(fd + 2, 0x4E71); mem.w16(fd + 4, 0x4E71)
+        fd = RES_ORG + 84                               # MJ_FRAMEDONE: jmp (FrameDoneHook).l
+        assert mem.r16(fd) == 0x4EF9 and mem.r32(fd + 2) == hook
+        mem.w16(fd, 0xA000 | self.traps.alloc(done))
         self.INT_END = 0x400
         mem.w16(self.INT_END, 0xA000 | self.traps.alloc(int_end))
         self.cpu.w_sr(0x2700)
@@ -260,7 +262,8 @@ def measure(n, frames=250, skip=150):
         if i >= 0:
             works.append(fd - mc.flips[i])
     total = mc.t - t0
-    return dict(level=n, vbls=vb, flips=len(flips), works=works,
+    games = len(mc.frame_done) - d0
+    return dict(level=n, vbls=vb, flips=len(flips), works=works, games=games,
                 ints=(mc.int_cycles - i0) / vb, blit=(mc.blit_cycles - b0) / vb, samples=mc.samples,
                 total=sum(mc.samples.values()))
 
@@ -273,6 +276,9 @@ def report(r):
           'the blitter is busy %d cycles a PAL frame' % (
               r['level'], fps, w[0], w[-1], sum(w) // len(w), 100 * w[0] / VBL, 100 * w[-1] / VBL,
               VBL, r['ints'], r['blit']))
+    print('    %d game frames in %d PAL frames (%.1f a second); %d pictures shown (%.0f%% of the '
+          'PAL frames)' % (r['games'], r['vbls'], 50.0 * r['games'] / r['vbls'], r['flips'],
+                           100.0 * r['flips'] / r['vbls']))
     over1 = sum(1 for x in w if x > VBL)
     over2 = sum(1 for x in w if x > 2 * VBL)
     print('    of %d frames, %d (%.0f%%) take more than one PAL frame (too long for 50 Hz), '

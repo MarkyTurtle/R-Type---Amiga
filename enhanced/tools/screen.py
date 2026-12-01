@@ -197,7 +197,7 @@ class Title:
     def _sound(self, uc, addr, size, ud):
         self.sounds.append(uc.reg_read(UC_M68K_REG_D0) & 0xFFFF)
 
-    def call(self, addr, regs=(), sp=0x7FF00):
+    def call(self, addr, regs=(), sp=0x7FFF8):
         """Run a routine (to its rts) outside the frame loop -> its d0 and SR"""
         ctx = self.u.context_save()
         sp -= 4
@@ -212,20 +212,38 @@ class Title:
         return out
 
     # frames
+    def swap_point(self, addr):
+        """a loop that waits for a flip without being the end of a game frame (the
+        scroller's half-way picture): flip there, not counted as a frame"""
+        self.u.hook_add(UC_HOOK_CODE, self._swap_only, begin=addr, end=addr)
+
+    def _swap_only(self, uc, addr, size, ud):
+        if self.r8(self.g['FrameReady']):
+            self._flip(uc)
+            self.mids += 1
+            if self.on_mid:
+                self.on_mid(self)
+
+    mids = 0
+    on_mid = None       # (called with the half-way picture on the screen)
+
+    def _flip(self, uc):
+        self.shown = self.r32(self.g['DrawBuffer'])
+        ctx = uc.context_save()
+        sp = 0x7FFF8 - 4
+        self.w32(sp, RET + 4)
+        self.w16(RET + 4, 0x4E72); self.w16(RET + 6, 0x2700)
+        uc.reg_write(UC_M68K_REG_A7, sp)
+        uc.emu_start(self.g['SetBitplanes'], RET + 4, count=100_000)
+        uc.context_restore(ctx)
+        self.w8(self.g['FrameReady'], 0)
+        self.w32(self.g['VblCount'], self.r32(self.g['VblCount']) + 1)
+
     def _loop(self, uc, addr, size, ud):
         if addr not in self.waits:
             return
         if self.r8(self.g['FrameReady']):          # a frame drawn: show it (SwapScreens,
-            self.shown = self.r32(self.g['DrawBuffer'])  # with the game's own SetBitplanes)
-            ctx = uc.context_save()
-            sp = 0x7FF00 - 4
-            self.w32(sp, RET + 4)
-            self.w16(RET + 4, 0x4E72); self.w16(RET + 6, 0x2700)
-            uc.reg_write(UC_M68K_REG_A7, sp)
-            uc.emu_start(self.g['SetBitplanes'], RET + 4, count=100_000)
-            uc.context_restore(ctx)
-            self.w8(self.g['FrameReady'], 0)
-            self.w32(self.g['VblCount'], self.r32(self.g['VblCount']) + 1)
+            self._flip(uc)                          #  with the game's own SetBitplanes)
             self.frame += 1
             self.left -= 1
             self._input()

@@ -61,6 +61,7 @@ def check(ok, what):
 
 
 ODD = []
+STACK_TOP = 0xF00000        # the tests' stack, outside chip memory: the files reach its top
 
 
 class Machine:
@@ -68,6 +69,7 @@ class Machine:
         u = self.u = Uc(UC_ARCH_M68K, UC_MODE_BIG_ENDIAN)
         u.ctl_set_cpu_model(UC_CPU_M68K_M68000)
         u.mem_map(0, 0x80000); u.mem_map(0xBFD000, 0x2000); u.mem_map(0xDFF000, 0x1000)
+        u.mem_map(STACK_TOP - 0x1000, 0x2000)     # (the tests' stack: no file loads there)
         if slow:
             u.mem_map(SLOW, 0x80000)
         self.w16(RET, 0x4E72); self.w16(RET + 2, 0x2700)       # stop #$2700
@@ -87,7 +89,8 @@ class Machine:
     def w32(self, a, v): self.u.mem_write(a, struct.pack('>L', v & 0xFFFFFFFF))
     def mem(self, a, n): return bytes(self.u.mem_read(a, n))
 
-    def call(self, pc, regs=(), sp=0x7FF00, limit=400_000_000):
+    def call(self, pc, regs=(), sp=None, limit=400_000_000):
+        sp = sp or STACK_TOP
         u = self.u
         sp -= 4
         self.w32(sp, RET)
@@ -238,7 +241,7 @@ def main():
         org = lay['STAGE2_ORG']
         stop = bytes(m.mem(org, 4))
         m.u.reg_write(UC_M68K_REG_A1, BOOTREQ); m.u.reg_write(UC_M68K_REG_A6, EXEC)
-        m.u.reg_write(UC_M68K_REG_A7, 0x7FF00)
+        m.u.reg_write(UC_M68K_REG_A7, STACK_TOP)
         m.u.emu_start(0x2000C, org, count=5_000_000)
         r = [m.u.reg_read(x) for x in (UC_M68K_REG_PC, UC_M68K_REG_D0, UC_M68K_REG_D1, UC_M68K_REG_D2)]
         check(claims and all(a <= ra and ra + rn <= a + n for ra, rn in reads for a, n in claims[:1]),
@@ -304,6 +307,7 @@ def main():
         u = Uc(UC_ARCH_M68K, UC_MODE_BIG_ENDIAN)
         u.ctl_set_cpu_model(UC_CPU_M68K_M68000)
         u.mem_map(0, 0x80000); u.mem_map(0xDFF000, 0x1000); u.mem_map(0xBFD000, 0x2000)
+        u.mem_map(STACK_TOP - 0x1000, 0x2000)
         u.mem_write(0x52300, music); u.mem_write(0x400, bytes.fromhex('4E722700'))
         chip, wrote, ran = [], set(), set()
         code = (0x52320, 0x53768)
@@ -325,8 +329,8 @@ def main():
         stop = {}
         u.hook_add(UC_HOOK_CODE, ex, begin=code[0], end=code[1])
         def call(entry, d0=0, d1=0):
-            u.reg_write(UC_M68K_REG_SR, 0x2700); u.reg_write(UC_M68K_REG_A7, 0x7FF00)
-            u.mem_write(0x7FF00, struct.pack('>L', 0x400))
+            u.reg_write(UC_M68K_REG_SR, 0x2700); u.reg_write(UC_M68K_REG_A7, STACK_TOP)
+            u.mem_write(STACK_TOP, struct.pack('>L', 0x400))
             u.reg_write(UC_M68K_REG_D0, d0); u.reg_write(UC_M68K_REG_D1, d1)
             pc = entry
             while pc != 0x400:
@@ -390,7 +394,7 @@ def main():
         loads.clear()
         m.w32(g['LevelTablePtr'], g['LevelTable'] + 10 * n)
         m.u.mem_write(0x4A2E4, b'\x55' * 0x30000)
-        m.u.reg_write(UC_M68K_REG_A7, 0x7FF00)
+        m.u.reg_write(UC_M68K_REG_A7, STACK_TOP)
         m.u.emu_start(g['LoadLevel'], after, count=400_000_000)
         a = exp[6 + n][1]
         row = struct.unpack_from('>H', exp[2][1], g['LevelTable'] + 10 * n + 8 - 0xA4)[0]
@@ -411,7 +415,7 @@ def main():
         -> (LevelComplete, Paused)"""
         m.w8(lc, 0); m.w8(g['Paused'], 0); m.w8(g['Level'], level); m.w8(g['CheatFlags'], flags)
         m.w32(g['GameState'], state)
-        m.u.reg_write(UC_M68K_REG_D0, code); m.u.reg_write(UC_M68K_REG_A7, 0x7FF00)
+        m.u.reg_write(UC_M68K_REG_D0, code); m.u.reg_write(UC_M68K_REG_A7, STACK_TOP)
         m.u.emu_start(site, site + 22, count=1000)
         return m.r8(lc), m.r8(g['Paused'])
     check(key(0x36, g['St_Playing'], 0) == (0xFF, 0), 'N in play sets LevelComplete (stage skip)')

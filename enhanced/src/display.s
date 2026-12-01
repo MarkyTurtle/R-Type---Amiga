@@ -55,7 +55,10 @@ DrawObjClip:
                 movea.l a3,a2
 .g:             tst.b   (DispMode).l
                 beq.b   ClipBlit
-                jmp     (DJ_CLIPBLIT).l         ; (in play: the scroller's buffers)
+                move.l  #ObjAnimDraw,(DrawKey).l    ; (in play: to the scroller, which
+                move.l  a0,(DrawKey+4).l            ;  draws it later; the object is its
+                clr.l   (DrawKey+8).l               ;  key from frame to frame)
+                jmp     (DJ_CLIPBLIT).l
 .r:             rts
 
 ;------------------------------------------------------------------------------
@@ -64,7 +67,12 @@ DrawObjClip:
 ;------------------------------------------------------------------------------
 BlitBobClip:
                 movem.l d1-d2/a2-a3,-(a7)       ; (BlitBob kept them)
-                add.w   (FineScrollX).l,d0
+                tst.b   (DispMode).l
+                beq.b   .k
+                move.l  16(a7),(DrawKey).l      ; (in play: the key from frame to frame is
+                move.l  a0,(DrawKey+4).l        ;  the call, a0 and a3: each caller has the
+                move.l  a3,(DrawKey+8).l        ;  shot, bullet or laser in one of them)
+.k:             add.w   (FineScrollX).l,d0
                 add.w   (FineScrollY).l,d3
                 movea.l a2,a3                   ; mask
                 movea.l a1,a2                   ; graphics

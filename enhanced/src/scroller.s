@@ -48,6 +48,7 @@
                 jmp     (DispClipBlit).l
                 jmp     (DispLeave).l
                 jmp     (DispFrame).l
+                jmp     (DispFrameDone).l
 
 PR_BYTES        equ     42              ; a plane's line: 20 words fetched, 1 hidden
 PF_LINE         equ     4*PR_BYTES      ; a line, 168
@@ -69,6 +70,24 @@ WORK_END        equ     LIST1+MAXRECT*8
                 endc
                 ifgt    PF_LINES*PF_LINE+2*270+4-STRIDE   ; (stage 1: 268 columns)
                 fail    "no room for the corkscrew's run-on"
+                endc
+
+; a draw (DispClipBlit's list): its key, place in the level, size, graphics
+D_CALL          equ     0
+D_A0            equ     4
+D_A3            equ     8
+D_ORD           equ     12
+D_X             equ     14
+D_Y             equ     16
+D_SIZE_W        equ     18
+D_GFX           equ     20
+D_MASK          equ     24
+D_SIZE          equ     28
+MAXDRAW         equ     100
+MID_LIST        equ     DRAW_LISTS+2*MAXDRAW*D_SIZE ; the half-way positions
+SubList         equ     MID_LIST+4*MAXDRAW      ; the copper's detour (BuildSubList), 32 words
+                ifgt    SubList+64-$7F400
+                fail    "the draw lists are over the MFM buffer's place"
                 endc
 
 VIEW_TOP        equ     32              ; the original's buffer: line of the view's top
@@ -124,6 +143,10 @@ DispEnter:
                 move.w  #PF_LINE-40,(a1)
 .w:             btst.b  #$6,$2(a6)
                 bne.b   .w
+                clr.w   (DrawCount).l
+                clr.w   (DrawPrevCount).l
+                clr.b   (TickPending).l
+                st.b    (Flip50Hz).l            ; the display flips every frame
                 st.b    (DispMode).l            ; ready: the hooks come here now
                 movem.l (a7)+,d0-d7/a0-a6
                 rts
@@ -135,6 +158,7 @@ DispEnter:
 ; DispLeave: from any other ClearPlayfield: the original's layout again.
 DispLeave:
                 movem.l d0/a0-a1,-(a7)
+                clr.b   (Flip50Hz).l
                 bsr.w   FindWaitEC
                 move.l  #$EC01FFFE,(a0)
                 bsr.w   FindModulos
@@ -173,9 +197,13 @@ FindWaitEC:
 
 ; DispFrame: SwapScreens, every frame (at line $EC, after the copper has
 ; been through SubList): COP2LC back to SubList for the next frame (SubList
-; leaves it at its way back).
+; leaves it at its way back), and the ship's update for the next VBL (the
+; original gives two at each 25 Hz flip; here a flip can be missed, when a
+; half-way picture is late).
 DispFrame:
                 move.l  #SubList,(CUSTOM+$84).l
+                addq.w  #1,(CoperCount).l
+                move.w  #1,(ShipUpdatesLeft).l  ; the ship moves every frame, flip or not
                 rts
 
 ; BuildSubList: SubList for the buffer just shown, a0: when its top line V is
@@ -238,6 +266,7 @@ CurBuf:
 ; interrupt): the buffer just drawn is shown, the other one is drawn next.
 ;==============================================================================
 DispSetBitplanes:
+                move.w  (CoperCount).l,(CoperAtFlip).l
                 move.w  (ScrollBplcon1).l,(CopBplcon1).l
                 eori.b  #$FF,(BufferToggle).l
                 bsr.w   CurBuf
@@ -285,50 +314,12 @@ DispDrawMap:
                 divu.w  #PF_ROWS,d4
                 swap    d4                      ; d4 = its slot: map row mod 13
                 move.w  d4,(FirstSlot).l
-                bsr.w   CurBuf
-                move.l  a0,(CurBufPtr).l
-                move.l  a1,(OtherBufPtr).l
-                move.w  d0,B_S(a0)
-                lsl.w   #4,d4
+                move.w  d0,(CurS).l             ; this game frame's scroll, for both
+                lsl.w   #4,d4                   ;  of its pictures
                 add.w   d3,d4
-                move.w  d4,B_V(a0)              ; the screen's top line in the buffer
-                movea.l a0,a5
-                ; 1. copy back from the pristine buffer
-.wait1:         btst.b  #$6,$2(a6)
-                bne.b   .wait1
-                move.l  #$FFFFFFFF,$44(a6)
-                move.l  #$09F00000,$40(a6)      ; A -> D
-                tst.b   B_ALL(a5)
-                beq.b   .rects
-                clr.b   B_ALL(a5)
-                clr.w   B_N(a5)
-                clr.l   $64(a6)                 ; AMOD, DMOD 0
-                move.l  #REGION+2*STRIDE,$50(a6)
-                move.l  B_BASE(a5),d7
-                subq.l  #2,d7
-                move.l  d7,$54(a6)
-                move.w  #(846<<6)|PF_COLS,$58(a6)
-                bra.b   .scan
-.rects:         move.w  B_N(a5),d7
-                beq.b   .scan
-                clr.w   B_N(a5)
-                subq.w  #1,d7
-                movea.l B_LIST(a5),a4
-                move.l  B_BASE(a5),d6
-.rect:          move.l  (a4)+,d5                ; offset
-                move.l  (a4)+,d4                ; size, modulo
-.wait2:         btst.b  #$6,$2(a6)
-                bne.b   .wait2
-                move.w  d4,$64(a6)
-                move.w  d4,$66(a6)
-                move.l  d5,d1
-                add.l   #PRIS,d1
-                move.l  d1,$50(a6)
-                add.l   d6,d5
-                move.l  d5,$54(a6)
-                swap    d4
-                move.w  d4,$58(a6)
-                dbra    d7,.rect
+                move.w  d4,(CurV).l             ; the screen's top line in the buffers
+                st.b    (TickPending).l
+                lea.l   (Buf0).l,a5             ; (for the tile changes: DrawTile)
                 ; 2. the map against SHADOW
 .scan:          bsr.w   ShadowFollow            ; SHADOW moved with the scroll
                 lea.l   (ROW_TABLE).l,a0
@@ -337,12 +328,11 @@ DispDrawMap:
                 movea.l (MapRowBytes).l,a2
                 suba.w  #2*PF_COLS,a2           ; a2 = to the next row's first cell
                 movea.l (LV_Tiles).l,a3
-                move.l  B_BASE(a5),d6
-                sub.l   #PRIS,d6                ; d6 = from the pristine buffer to X
                 move.w  (FirstSlot).l,d4        ; d4 = the row's slot
                 move.w  #$4FFF,d5               ; (the tile and bit 14, the animation:
 .wait3:         btst.b  #$6,$2(a6)              ;  an animated cell never matches)
                 bne.b   .wait3
+                move.l  #$FFFFFFFF,$44(a6)
                 move.l  #$09F00000,$40(a6)
                 clr.w   $64(a6)                 ; AMOD
                 move.w  #PR_BYTES-2,$66(a6)     ; DMOD
@@ -440,8 +430,9 @@ ShadowFollow:
                 dbra    d1,.r1
                 bra.b   .r
 
-; DrawTile: tile d1 into the pristine buffer at a1 and into X (d6 on), and on
-; Y's list.  Blitter: A -> D, AMOD 0, DMOD 40 set.
+; DrawTile: tile d1 into the pristine buffer at a1, and onto both shown
+; buffers' lists (each copies it when it is next drawn).  Blitter: A -> D,
+; AMOD 0, DMOD 40 set.  Uses d1, d7.
 DrawTile:
                 and.l   #$FFF,d1
                 lsl.l   #$7,d1
@@ -452,52 +443,94 @@ DrawTile:
                 move.l  a1,$54(a6)
                 move.w  #$1001,$58(a6)
                 move.l  a1,d7
-                add.l   d6,d7
-.w2:            btst.b  #$6,$2(a6)
-                bne.b   .w2
-                move.l  d1,$50(a6)
-                move.l  d7,$54(a6)
-                move.w  #$1001,$58(a6)
-                move.l  a1,d7
                 sub.l   #PRIS,d7                ; the offset
                 move.l  #($1001<<16)|(PR_BYTES-2),d1
-                movea.l (OtherBufPtr).l,a5
-                bra.w   AddRect
+                move.l  a5,-(a7)
+                lea.l   (Buf0).l,a5
+                bsr.b   AddRect
+                lea.l   (Buf1).l,a5
+                bsr.b   AddRect
+                movea.l (a7)+,a5
+                rts
 
 ; AddRect: d7 = offset, d1 = size.w << 16 | modulo.w, a5 = the buffer: onto
-; its list (or, when full, the whole buffer).  Uses d7.
+; its list (or, when full, the whole buffer).
 AddRect:
                 tst.b   B_ALL(a5)
                 bne.b   .r
-                move.l  a4,-(a7)
-                move.l  d7,-(a7)
-                move.w  B_N(a5),d7
-                cmp.w   #MAXRECT,d7
+                movem.l d6/a4,-(a7)
+                move.w  B_N(a5),d6
+                cmp.w   #MAXRECT,d6
                 bcc.b   .full
                 addq.w  #1,B_N(a5)
-                lsl.w   #3,d7
+                lsl.w   #3,d6
                 movea.l B_LIST(a5),a4
-                adda.w  d7,a4
-                move.l  (a7)+,(a4)+
+                adda.w  d6,a4
+                move.l  d7,(a4)+
                 move.l  d1,(a4)
-                movea.l (a7)+,a4
+                movem.l (a7)+,d6/a4
 .r:             rts
 .full:          st.b    B_ALL(a5)
-                addq.l  #4,a7
-                movea.l (a7)+,a4
+                movem.l (a7)+,d6/a4
                 rts
 
 ;==============================================================================
-; DispClipBlit: a BOB, as ClipBlit (display.s) for the original's buffers:
-; d0.w = x, d3.w = y in the original's buffer, d1.w = BLTSIZE, a2 = graphics,
-; a3 = mask.  Clipped to the 192 lines shown and the 20 words fetched plus
-; one either side.  On the buffer's lines from B_V on, wrapping at its
-; bottom (two blits when it is across the wrap); each blit put on X's list.
-; Uses d0-d4/a2-a3.
+; DispClipBlit: a BOB, from ObjAnimDraw or BlitBob (display.s), in a game
+; frame: d0.w = x, d3.w = y in the original's buffer (with the fine scroll),
+; d1.w = BLTSIZE, a2 = graphics, a3 = mask; DrawKey = its call, a0, a3.  Not
+; drawn now: put on this game frame's draw list, with its place in the level
+; (x + ScrollX - FineScrollX) and its key, for the two pictures (Render).
 ;==============================================================================
 DispClipBlit:
-                movem.l d5-d7/a4-a5,-(a7)
-                movea.l (CurBufPtr).l,a5
+                movem.l d2/a0-a1,-(a7)
+                movea.l (DrawNow).l,a0
+                move.w  (DrawCount).l,d2
+                cmp.w   #MAXDRAW,d2
+                bcc.b   .full
+                addq.w  #1,(DrawCount).l
+                mulu.w  #D_SIZE,d2
+                adda.l  d2,a0
+                lea.l   (DrawKey).l,a1
+                move.l  (a1)+,D_CALL(a0)
+                move.l  (a1)+,D_A0(a0)
+                move.l  (a1)+,D_A3(a0)
+                clr.w   D_ORD(a0)
+                tst.w   d2                      ; the same key as the draw before: its
+                beq.b   .first                  ;  next one (a beam's or a laser's parts)
+                move.l  D_CALL-D_SIZE(a0),d2
+                cmp.l   D_CALL(a0),d2
+                bne.b   .first
+                move.l  D_A0-D_SIZE(a0),d2
+                cmp.l   D_A0(a0),d2
+                bne.b   .first
+                move.l  D_A3-D_SIZE(a0),d2
+                cmp.l   D_A3(a0),d2
+                bne.b   .first
+                move.w  D_ORD-D_SIZE(a0),d2
+                addq.w  #1,d2
+                move.w  d2,D_ORD(a0)
+.first:         sub.w   (FineScrollX).l,d0
+                add.w   (ScrollX).l,d0
+                move.w  d0,D_X(a0)
+                sub.w   (FineScrollY).l,d3
+                add.w   (ScrollY).l,d3
+                move.w  d3,D_Y(a0)
+                move.w  d1,D_SIZE_W(a0)
+                move.l  a2,D_GFX(a0)
+                move.l  a3,D_MASK(a0)
+.full:          movem.l (a7)+,d2/a0-a1
+                rts
+
+;==============================================================================
+; ClipDraw: a BOB into the buffer a5: d0.w = x, d3.w = y in the original's
+; buffer (with the fine scroll), d1.w = BLTSIZE, a2 = graphics, a3 = mask.
+; Clipped to the 192 lines shown and the 20 words fetched plus one either
+; side.  On the buffer's lines from B_V on, wrapping at its bottom (two
+; blits when it is across the wrap); each blit put on the buffer's list.
+; Uses d0-d4/a2-a3.
+;==============================================================================
+ClipDraw:
+                movem.l d5-d7/a4,-(a7)
                 sub.w   #VIEW_LEFT,d0
                 sub.w   #VIEW_TOP,d3
                 sub.w   (FineScrollY).l,d3      ; d3 = the line on the screen
@@ -574,7 +607,7 @@ DispClipBlit:
                 adda.l  d6,a3
                 moveq   #0,d3
 .one:           bsr.b   .part
-.none:          movem.l (a7)+,d5-d7/a4-a5
+.none:          movem.l (a7)+,d5-d7/a4
                 rts
 ; one blit: d3 = buffer line, d1 = lines, d0 = byte in the line, d2 = width,
 ; d4 = shift, d5/d7 = modulos, a2/a3 = graphics/mask.  Keeps all but d3.
@@ -610,13 +643,237 @@ DispClipBlit:
                 rts
 
 ;==============================================================================
-                even
-SubList:        ds.w    32              ; the copper's detour (BuildSubList), in chip memory
+;==============================================================================
+; DispFrameDone: FrameDone (jumped to), in play.  After a game frame: its
+; picture half way from the last one (each BOB half way, in the level, from
+; where it was drawn last game frame: matched by its key), shown at the
+; next frame, then its own picture, at the one after; the display flips
+; every frame (Flip50Hz), the game still runs a frame every two (25 Hz).  If
+; the game frame ended too late for the half-way picture's frame, there is
+; only its own.  Without a game frame (a state that only waits), the last
+; picture again.
+;==============================================================================
+DispFrameDone:
+                movem.l d0-d7/a0-a6,-(a7)
+                lea.l   (CUSTOM).l,a6
+                tst.b   (TickPending).l
+                beq.w   .again
+                clr.b   (TickPending).l
+                move.w  (CoperCount).l,d0       ; still in the frame of the last flip?
+                cmp.w   (CoperAtFlip).l,d0
+                bne.b   .late
+                bsr.w   BeamLine                ; and time enough left in it for the
+                move.w  #$EC,d1                 ;  half-way picture (as long as the last
+                sub.w   d0,d1                   ;  picture took)?  Lines to the flip, at
+                bpl.b   .left                   ;  the copper interrupt's line $EC
+                add.w   #313,d1
+.left:          move.w  (RenderLines).l,d2
+                addq.w  #6,d2                   ; (and a little over)
+                cmp.w   d2,d1
+                bcc.b   .mid
+                move.w  #1,(FlipCountdown).l    ; no: only this game frame's picture, and
+                bra.b   .now                    ;  not shown before the frame after (25 Hz)
+.mid:
+                moveq   #1,d7
+                bsr.w   Render                  ; half way
+                move.w  (CoperCount).l,d0       ; drawn in time for its frame?
+                cmp.w   (CoperAtFlip).l,d0
+                bne.b   .late                   ; no: this game frame's picture over it
+                st.b    (FrameReady).l
+                bsr.w   MidShown                ; until it is shown
+                bra.w   .now
+.late:
+.now:           moveq   #0,d7
+                bsr.w   Render                  ; this game frame's
+                move.l  (DrawNow).l,d0          ; its list is the last one now
+                move.l  (DrawPrev).l,(DrawNow).l
+                move.l  d0,(DrawPrev).l
+                move.w  (DrawCount).l,(DrawPrevCount).l
+                clr.w   (DrawCount).l
+                bra.b   .set
+.again:         movea.l (DrawPrev).l,a0         ; the last picture again
+                move.w  (DrawPrevCount).l,d6
+                bsr.w   RenderList
+.set:           st.b    (FrameReady).l
+                movem.l (a7)+,d0-d7/a0-a6
+                jmp     (FrameDone+6).l
+
+; MidShown: wait until the half-way picture is shown (SwapScreens clears
+; FrameReady)
+MidShown:       tst.b   (FrameReady).l
+                bne.b   MidShown
+                rts
+
+; BeamLine -> d0.w = the raster line now
+BeamLine:
+                move.l  (CUSTOM+$4).l,d0        ; VPOSR, VHPOSR
+                lsr.l   #8,d0
+                and.w   #$1FF,d0
+                rts
+
+; Render: the buffer being drawn brought up to this game frame (the copies
+; its list asks for), then the game frame's BOBs: d7 = 0 where they are, 1
+; half way from where they were.  How many lines it took -> RenderLines.
+Render:
+                bsr.b   BeamLine
+                move.w  d0,-(a7)
+                bsr.b   Render1
+                bsr.b   BeamLine
+                sub.w   (a7)+,d0
+                bpl.b   .p
+                add.w   #313,d0
+.p:             move.w  d0,(RenderLines).l
+                rts
+Render1:
+                movea.l (DrawNow).l,a0
+                move.w  (DrawCount).l,d6
+                tst.w   d7
+                beq.w   RenderList
+                ; half way: each draw's place from the last game frame's draw with
+                ; its key, searched for from where the last one was found
+                movea.l (DrawPrev).l,a1
+                move.w  (DrawPrevCount).l,d5
+                lea.l   (MID_LIST).l,a2          ; (the positions, then drawn from there)
+                movea.l a0,a3
+                move.w  d6,d4
+                subq.w  #1,d4
+                bmi.b   .go
+                moveq   #0,d3                   ; d3 = where to search from (index)
+.e:             move.w  D_X(a3),d0
+                move.w  D_Y(a3),d1
+                move.w  d5,d2                   ; d2 = entries left to try
+                subq.w  #1,d2
+                bmi.b   .put
+                move.w  d3,d7
+.s:             cmp.w   d5,d7
+                bcs.b   .s1
+                moveq   #0,d7
+.s1:            move.w  d7,a4
+                move.l  a4,-(a7)
+                mulu.w  #D_SIZE,d7
+                lea.l   (a1,d7.l),a4
+                move.l  (a7)+,d7
+                move.l  D_CALL(a4),a5
+                cmpa.l  D_CALL(a3),a5
+                bne.b   .no
+                move.l  D_A0(a4),a5
+                cmpa.l  D_A0(a3),a5
+                bne.b   .no
+                move.l  D_A3(a4),a5
+                cmpa.l  D_A3(a3),a5
+                bne.b   .no
+                move.w  D_ORD(a4),a5
+                cmpa.w  D_ORD(a3),a5
+                bne.b   .no
+                add.w   D_X(a4),d0              ; found: half way
+                asr.w   #1,d0
+                add.w   D_Y(a4),d1
+                asr.w   #1,d1
+                addq.w  #1,d7
+                move.w  d7,d3
+                bra.b   .put
+.no:            addq.w  #1,d7
+                dbra    d2,.s
+.put:           move.w  d0,(a2)+
+                move.w  d1,(a2)+
+                lea.l   D_SIZE(a3),a3
+                dbra    d4,.e
+.go:            lea.l   (MID_LIST).l,a2
+                bra.b   RenderMid
+
+; RenderList: a0 = a draw list, d6 = its count: drawn where they are.
+RenderList:
+                suba.l  a2,a2
+RenderMid:      bsr.w   Bring
+                subq.w  #1,d6
+                bmi.b   .r
+.d:             move.w  D_X(a0),d0
+                move.w  D_Y(a0),d3
+                move.l  a2,d1
+                beq.b   .at
+                move.w  (a2)+,d0
+                move.w  (a2)+,d3
+.at:            sub.w   (ScrollX).l,d0          ; from the level to the buffer
+                add.w   (FineScrollX).l,d0
+                sub.w   (ScrollY).l,d3
+                add.w   (FineScrollY).l,d3
+                move.w  D_SIZE_W(a0),d1
+                movem.l d6/a0/a2,-(a7)
+                movea.l D_GFX(a0),a2
+                movea.l D_MASK(a0),a3
+                bsr.w   ClipDraw
+                movem.l (a7)+,d6/a0/a2
+                lea.l   D_SIZE(a0),a0
+                dbra    d6,.d
+.r:             rts
+
+; Bring: the buffer being drawn (a5, from DrawBuffer) set to this game frame's
+; scroll and given what its list asks for from the pristine buffer.  Keeps
+; a0, a2, d6.
+Bring:
+                movem.l d6/a0/a2,-(a7)
+                bsr.w   CurBuf
+                movea.l a0,a5
+                move.l  a5,(CurBufPtr).l
+                move.w  (CurS).l,B_S(a5)
+                move.w  (CurV).l,B_V(a5)
+.wait1:         btst.b  #$6,$2(a6)
+                bne.b   .wait1
+                move.l  #$FFFFFFFF,$44(a6)
+                move.l  #$09F00000,$40(a6)      ; A -> D
+                tst.b   B_ALL(a5)
+                beq.b   .rects
+                clr.b   B_ALL(a5)
+                clr.w   B_N(a5)
+                clr.l   $64(a6)                 ; AMOD, DMOD 0
+                move.l  #REGION+2*STRIDE,$50(a6)
+                move.l  B_BASE(a5),d7
+                subq.l  #2,d7
+                move.l  d7,$54(a6)
+                move.w  #(846<<6)|PF_COLS,$58(a6)
+                bra.b   .done
+.rects:         move.w  B_N(a5),d7
+                beq.b   .done
+                clr.w   B_N(a5)
+                subq.w  #1,d7
+                movea.l B_LIST(a5),a4
+                move.l  B_BASE(a5),d6
+.rect:          move.l  (a4)+,d5                ; offset
+                move.l  (a4)+,d4                ; size, modulo
+.wait2:         btst.b  #$6,$2(a6)
+                bne.b   .wait2
+                move.w  d4,$64(a6)
+                move.w  d4,$66(a6)
+                move.l  d5,d1
+                add.l   #PRIS,d1
+                move.l  d1,$50(a6)
+                add.l   d6,d5
+                move.l  d5,$54(a6)
+                swap    d4
+                move.w  d4,$58(a6)
+                dbra    d7,.rect
+.done:          move.l  #$FFFF0000,$44(a6)      ; (as GameFrame leaves them for BOBs)
+                movem.l (a7)+,d6/a0/a2
+                rts
+
 Buf0:           dc.l    BASE0,0,0,LIST0
 Buf1:           dc.l    BASE1,0,0,LIST1
 ShadowCol:      dc.w    0               ; the first column SHADOW was last for
 FirstSlot:      dc.w    0               ; the first row's slot
 CopperBack:     dc.l    0               ; the copper list just past the jump to SubList
+CurS:           dc.w    0               ; this game frame's scroll bytes
+CurV:           dc.w    0               ;  and the screen's top line in the buffers
+TickPending:    dc.b    0               ; a game frame to draw
+                even
+RenderLines:    dc.w    0               ; how many raster lines the last picture took
+                even
+CoperCount:     dc.w    0               ; copper interrupts (frames)
+CoperAtFlip:    dc.w    0               ;  at the last flip
+DrawCount:      dc.w    0               ; this game frame's draws
+DrawPrevCount:  dc.w    0               ;  the last one's
+DrawNow:        dc.l    DRAW_LISTS
+DrawPrev:       dc.l    DRAW_LISTS+MAXDRAW*D_SIZE
+
 CurBufPtr:      dc.l    Buf0
 OtherBufPtr:    dc.l    Buf1
 DispEnd:

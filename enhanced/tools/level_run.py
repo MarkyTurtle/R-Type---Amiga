@@ -49,6 +49,7 @@ class Level(Title):
         u, g = self.u, self.g
         u.mem_write(RES_ORG, open(os.path.join(BUILD, 'resident.bin'), 'rb').read())
         u.mem_write(DISP_ORG, open(os.path.join(BUILD, 'display.bin'), 'rb').read())
+        self.swap_point(syms('display.bin.lst')['MidShown'])
         if kind == 'enh':
             data = open(os.path.join(BUILD, 'level%d.bin' % n), 'rb').read()
             u.mem_write(LEVEL_A, data)

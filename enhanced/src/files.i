@@ -53,14 +53,18 @@ MJ_SETBPL       equ     RES_ORG+60      ; SetBitplanes (jmp)
 MJ_CLEARPF      equ     RES_ORG+66      ; ClearPlayfield (jmp): the scroller on or off
 MJ_LOADDISP     equ     RES_ORG+72      ; LoadLevel: the scroller's file
 MJ_SWAP         equ     RES_ORG+78      ; SwapScreens (jmp): every frame
+MJ_FRAMEDONE    equ     RES_ORG+84      ; FrameDone (jmp): the frame drawn
 DISP_ORG        equ     $7F600          ; the scroller (scroller.s), in play only: the title
-DISP_LIMIT      equ     $7FE00          ;  menu's place (its blocks read past the MFM buffer)
+DISP_LIMIT      equ     $7FF80          ;  menu's place (its blocks read past the MFM buffer)
 DJ_DRAWMAP      equ     DISP_ORG+0
 DJ_SETBPL       equ     DISP_ORG+6
 DJ_ENTER        equ     DISP_ORG+12
 DJ_CLIPBLIT     equ     DISP_ORG+18
 DJ_LEAVE        equ     DISP_ORG+24
 DJ_FRAME        equ     DISP_ORG+30
+DJ_FRAMEDONE    equ     DISP_ORG+36
+DRAW_LISTS      equ     $7C400          ; in play: the draw lists (the MFM buffer's place,
+                                        ;  used only while loading)
 
 ; CheatFlags (in the engine, cheats.s): one bit per cheat
 CHEATB_SKIP     equ     0               ; N skips the stage

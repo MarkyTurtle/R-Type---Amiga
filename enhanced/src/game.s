@@ -344,7 +344,9 @@ GameFrame:
                 jsr     (a0)
                 bsr.w   UpdateScore                 ; HUD score and extra lives
 FrameDone:
-                st.b    (FrameReady).l              ; frame complete: CopperInt flips to it
+                jmp     (MJ_FRAMEDONE).l            ; (enhanced: st.b FrameReady - frame complete:
+                                                    ;  CopperInt flips to it; in play the
+                                                    ;  scroller draws it first, twice)
 .003d0:
                 tst.b   (Paused).l                  ; P pauses here, after a whole frame
                 bne.b   .003d0

@@ -210,6 +210,36 @@ with its interrupts on the cycle-counted machine through deaths, continues, game
 games and each stage clear into the next stage, checking at every vertical blank that the
 copper's layout is the one in use.
 
+## 50 Hz
+
+The game still runs at 25 Hz: its logic, speeds and timings are the original's. In play the
+display now gets a new picture every frame, as in NZS:
+
+- During a game frame the BOBs aren't blitted. `DispClipBlit` puts each one on a draw list, with
+  its place in the level (screen x + ScrollX) and a key: for an object, the object; for a shot,
+  bullet, beam or laser, its caller with a0 and a3 (each caller has its slot in one of them),
+  and a count for the parts one caller draws in a row (a beam's segments).
+- At `FrameDone` (`DispFrameDone`) two pictures follow. First, the in-between one: each BOB half
+  way, in the level, from where its key was drawn last game frame (a new one where it is). Then
+  the game frame's own. The display flips every frame (`Flip50Hz`), so the game frame still
+  takes two. The scroll moves one pixel a game frame and has no half step, so both pictures use
+  the game frame's scroll. A BOB that stands still in the level stays with the background.
+- Tiles are drawn only by the game frame, into the pristine buffer, so the tile animations (level
+  1's Blasters) still run once a game frame. Both shown buffers copy the changes in.
+- A picture's cost is timed by the beam. If the game frame ends with too little of the frame left
+  for the in-between picture, there's only the game frame's own, held for two frames, as the
+  original shows every picture. If an in-between picture is late after all, the game frame's own
+  is drawn over it. The game stays at 25 game frames a second either way.
+- The ship, Bits and Force are sprites, moved every VBL as before. In play the ship gets its
+  update every VBL even when there's no flip.
+
+Measured (`tools/timing.py`, 2600 game frames of each stage): 25.0 game frames a second (24.9 on
+stages 3 and 4, where the original slows too), and a new picture in 85–90% of the PAL frames
+(stage 8 100%). The rest are the busiest moments, at 25 Hz as before.
+
+`tools/screen_compare.py` compares each game frame's own picture with the original's, as before;
+the in-between ones exist only here (`on_mid` in `screen.py` shows them).
+
 ## Clipped BOBs
 
 The original draws every moving thing (objects, shots, bullets, the beam, the lasers) with no
