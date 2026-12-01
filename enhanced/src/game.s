@@ -264,12 +264,10 @@ LoadLevel:
                 move.l  #LEVEL_A,d2
                 bsr.w   LoadTracksCached
                 addq.l  #4,a4                       ; (enhanced: parts A and B are one
-                nop                                 ;  file, assembled together from the
+                jsr     (MJ_LOADDISP).l             ;  file, assembled together from the
                 nop                                 ;  sources with B straight after A;
-                nop                                 ;  its second load is gone)
-                nop
-                nop
-                nop
+                nop                                 ;  in place of its second load, the
+                nop                                 ;  scroller's file)
                 move.w  (a4)+,(MapWidth).l
                 move.l  a4,(LevelTablePtr).l
                 lea.l   (LEVEL_B).l,a1
@@ -1335,7 +1333,8 @@ AdjustForScroll:
 ; Coarse scroll = which map column is drawn first (ScrollX/16), fine scroll
 ; = BPLCON1 (ScrollX & 15); vertically the same with FineScrollY lines.
 DrawMap:
-                move.w  #$32,$66(a6)
+                jmp     (MJ_DRAWMAP).l              ; (enhanced: move.w #$32,$66(a6); in play
+                                                    ;  the scroller, scroller.s)
                 clr.w   $64(a6)
                 move.l  #$FFFFFFFF,$44(a6)
                 clr.w   $42(a6)
@@ -3415,7 +3414,8 @@ CopySprite:
 ; Double buffering
 ;==============================================================================
 SwapScreens:
-                subq.w  #$1,(FlipCountdown).l       ; VBLs to wait before the next flip
+                jmp     (MJ_SWAP).l                 ; (enhanced: subq.w #1,FlipCountdown - VBLs
+                                                    ;  to wait before the next flip)
                 tst.b   (FrameReady).l              ; a finished frame waiting?
                 beq.b   .026d0
                 tst.w   (FlipCountdown).l           ; and enough VBLs since the last flip?
@@ -3442,7 +3442,9 @@ SwapScreens:
 ;   SCREEN_A $2D1BA / SCREEN_B $3AEBA: the copper shows one while the game
 ;   draws into the other (DrawBuffer).  Fine horizontal scroll is BPLCON1.
 SetBitplanes:
-                move.w  (ScrollBplcon1).l,(CopBplcon1).l; fine x scroll into the copper list
+                jmp     (MJ_SETBPL).l               ; (enhanced: move.w ScrollBplcon1,CopBplcon1;
+                nop                                 ;  in play the scroller's)
+                nop
                 lea.l   ($48BBA).l,a0
                 move.w  (FineScrollY).l,d0          ; fine y scroll = start line 0-15
                 lsl.w   #$2,d0
@@ -4699,7 +4701,8 @@ SetPalette:
                 dbra    d0,.03660
                 rts
 ClearPlayfield:
-                lea.l   ($2D1BA).l,a0
+                jmp     (MJ_CLEARPF).l              ; (enhanced: lea $2D1BA,a0; and from
+                                                    ;  StartLevel the scroller starts)
 .03670:
                 clr.l   (a0)+
                 cmpa.l  #$48BBA,a0

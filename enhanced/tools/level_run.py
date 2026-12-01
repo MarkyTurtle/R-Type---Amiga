@@ -28,6 +28,7 @@ ROOT = os.path.dirname(os.path.dirname(HERE))
 LEVELS = os.path.join(ROOT, 'original', 'src', 'levels')
 LEVEL_A, LEVEL_B = 0x4A2E4, 0x4D300
 RES_ORG = 0x49D48
+DISP_ORG = 0x7F600
 CHEAT_INVINCIBLE = 4
 
 
@@ -47,6 +48,7 @@ class Level(Title):
         self.n, self.kind = n, kind
         u, g = self.u, self.g
         u.mem_write(RES_ORG, open(os.path.join(BUILD, 'resident.bin'), 'rb').read())
+        u.mem_write(DISP_ORG, open(os.path.join(BUILD, 'display.bin'), 'rb').read())
         if kind == 'enh':
             data = open(os.path.join(BUILD, 'level%d.bin' % n), 'rb').read()
             u.mem_write(LEVEL_A, data)

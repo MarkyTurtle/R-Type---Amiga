@@ -89,7 +89,7 @@ The `original/` sources stay byte-identical; changes go in a separate `enhanced/
 3. [x] **The cheats**, on the options page: infinite lives, invincibility, start stage (1-8), full weapons (the Force at full strength, both Bits, the missiles, a chosen laser), the stage-skip key. A game with cheats gets no high-score place.
 4. **CD32 pad support** as the enhanced controller option. The original already reads button 2 (or Space) for the Force, as the arcade does, so the option adds the pad's extra buttons (read through the CD32 pad's serial protocol on port 2) for a third function, such as charging the beam or autofire.
 
-6. **In progress: the corkscrew scroller and 50 Hz** (section "Display and drawing speed-ups" below, with the frame times measured). Memory: the two screens now take 2 × 55.3K with 96-pixel side margins and 32-line top and bottom margins for BOB clipping; with clipping in the BOB routine instead, three smaller buffers (about 34-39K each, plus the corkscrew's run-on) fit in about the same space. Decided (27 Nov 2026): level 3's vertical scroll wraps the buffers vertically with a **copper split** (no taller buffers, to save memory); **50 Hz by interpolation** as in NZS: the game logic stays at 25 Hz (it would run twice as fast at 50) and in-between frames are drawn.
+6. **In progress: the corkscrew scroller and 50 Hz** (section "Display and drawing speed-ups" below, with the frame times measured). The scroller is done (branch `enhanced/scroller`): frames take about half as long, and 87-100% of them fit a PAL frame; next, 50 Hz. Memory: the two screens now take 2 × 55.3K with 96-pixel side margins and 32-line top and bottom margins for BOB clipping; with clipping in the BOB routine instead, three smaller buffers (about 34-39K each, plus the corkscrew's run-on) fit in about the same space. Decided (27 Nov 2026): level 3's vertical scroll wraps the buffers vertically with a **copper split** (no taller buffers, to save memory); **50 Hz by interpolation** as in NZS: the game logic stays at 25 Hz (it would run twice as fast at 50) and in-between frames are drawn.
 
 Each feature on its own branch, tested in WinUAE, then merged to `main` and the branch deleted (as in GnG). Merged so far: `enhanced/disk`, `enhanced/menu`, `levels/b-source`.
 
@@ -189,13 +189,14 @@ The enhanced version doesn't need to keep the original memory layout, so the dis
 - *Map changes* (tile animations, destroyed blocks, `PatchMap`): the tile drawn into the pristine buffer and both shown ones.
 - *Room for the code:* the 8.3K the buffers free.
 
-- [ ] **Double-buffered corkscrew scroll with a pristine buffer** (as in GnG and NZS):
+- [x] **Double-buffered corkscrew scroll with a pristine buffer** (as in GnG and NZS). Done (Dec 2026, `enhanced/src/scroller.s`, see `enhanced/README.md`): the average frame went from 155-191K cycles to 70-116K. Done differently from the plan below in two ways: new columns, tile animations and map changes are all found by one scan of the visible map against a shadow of the pristine buffer; and the vertical scroll's copper split is a detour through COP2LC from the engine's wait for line $EC.
+- [ ] (the original plan:)
   - Keep a pristine background buffer and two display buffers that scroll by moving the bitplane pointers. Each frame draws only the newly exposed column of tiles (or part of it), into all three buffers.
   - Erase BOBs by copying their rectangles back from the pristine buffer. This replaces the full-screen tile redraw.
   - Handle the wrap at the end of the buffer (the corkscrew), and `BPLCON1` fine scroll.
-- [ ] **Vertical scrolling**: `UpdateScroll` also moves `ScrollY`/`FineScrollY` (maps up to 26 rows, 13 visible).
+- [x] **Vertical scrolling**: `UpdateScroll` also moves `ScrollY`/`FineScrollY` (maps up to 26 rows, 13 visible). Done with the copper split (stage 3 is the only stage that scrolls vertically).
   - Decided: wrap vertically as well, with a copper split (buffers stay screen-height, to save memory).
-- [ ] **Map changes go to the pristine buffer too**: tile animations (`LV_TileAnims`), destructible blocks (map bit 12) and map patches must redraw their tile into the pristine buffer and both display buffers.
+- [x] **Map changes go to the pristine buffer too** (the scan finds them): tile animations (`LV_TileAnims`), destructible blocks (map bit 12) and map patches must redraw their tile into the pristine buffer and both display buffers.
   - Treat level 3 (the battleship) and level 4 (map copy) separately.
 - [ ] **50 Hz**: with the background no longer redrawn, try unlocking the 25 Hz frame rate.
   - Decided: as in NZS, keep the logic at 25 Hz (it is tuned for 25: at 50 everything would run twice as fast) and draw interpolated in-between frames (scroll position and objects halfway), dropping to plain 25 Hz in busy scenes.

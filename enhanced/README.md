@@ -14,6 +14,7 @@ python3 -I enhanced/tools/test_disk.py   # the disk code in a 68000 emulator aga
 python3 -I enhanced/tools/test_menu.py   # the title menu and the cheats in the emulator
 python3 -I enhanced/tools/level_run.py   # every level against the original, frame by frame
 python3 -I enhanced/tools/screen_compare.py  # the screen against the original drawing code's
+python3 -I enhanced/tools/playthrough.py    # deaths, game overs, stage clears: the layouts
 python3 -I enhanced/tools/timing.py      # each level's frame time, in 68000 cycles
 ```
 
@@ -149,14 +150,74 @@ block's address, bit 30 and all. A 68000 has 24 address lines and ignores the to
 wrong as soon as it started. The enhanced build clears the bit as it tests it (`bclr` in
 place of `btst`, the same size): `level8.s` under `ENHANCED`, which `tools/build.py` defines.
 
+## The corkscrew scroller
+
+The original redraws the whole background, 20 x 13 tiles, into the back buffer every frame:
+about 128K cycles of each 25 Hz frame (90% of a PAL frame) on every stage. `src/scroller.s`
+draws only what changes. It's a file of its own (about 1.2K), loaded with every level to
+`$7F600`, the top of memory, which is free during play. It's used from `StartLevel` until the
+next stage-clear, game-over or ending text, or the title. Those screens keep the original's
+layout (the hook in `ClearPlayfield` switches between the two).
+
+- **Three buffers** in the original's screen memory: two shown in turn and a pristine one with
+  only the tiles. Each is 208 lines (13 tile rows) of 4 interleaved planes x 21 words: the 20
+  the display fetches and one more that's never shown. That's 34,944 bytes plus the run-on below,
+  where the original's two buffers took 56,576 bytes each.
+- **A corkscrew.** The bitplane pointers move on 2 bytes for every 16 pixels scrolled. In an
+  interleaved buffer each plane's line is a row of the corkscrew: the word that scrolls off the
+  left of one becomes the hidden 21st word of the one before. Map column c, plane-row R, is
+  always at buffer + 2c + 42R, the same place in all three buffers. The buffers grow 2 bytes a
+  column (stage 1, the longest, needs 536).
+- **Each frame**, into the buffer being drawn:
+  1. Copy back, from the pristine buffer, what its list says: the BOBs it had two frames ago,
+     and the tiles that changed while the other buffer was being drawn (or the whole buffer if
+     the list overflowed).
+  2. Compare the visible map, 21 x 13 cells, with a shadow of what the pristine buffer holds.
+     A tile that differs (a new column, a tile animation, a destroyed block, a map patch) is
+     drawn into the pristine buffer and this one, and goes on the other buffer's list. Level
+     1's tile animations (the Blasters) run for the 20 visible columns, as `DrawMap` ran them.
+     When the scroll moves on a column the shadow moves with it; any bigger jump (a restart)
+     redraws everything.
+- **Vertical scroll** (stage 3) with a **copper split**: map row m is always in the buffer's
+  tile row m mod 13, so crossing a tile row draws just the new row. The screen starts at the
+  buffer's line ScrollY mod 208. When that's more than 16 lines down the screen reaches the
+  buffer's bottom, and the copper puts the bitplane pointers back to its top line. The engine's
+  copper list jumps (through COP2LC) to a small list of the scroller's in place of its wait for
+  line `$EC`, which does the split, then that wait, then jumps back (`SwapScreens` sets COP2LC
+  again every frame). An object across the wrap is drawn as two blits.
+  3. The game's BOBs, clipped to what is shown, each one onto this buffer's list.
+- **Measured** (`tools/timing.py`, the same runs as the table in the TODO):
+
+  | Stage | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 |
+  |---|---|---|---|---|---|---|---|---|
+  | average frame before | 176K | 188K | 175K | 177K | 191K | 180K | 186K | 155K |
+  | average frame now | 88K | 91K | 87K | 89K | 102K | 94K | 92K | 59K |
+  | longest before | 258K | 240K | 286K | 305K | 242K | 228K | 345K | 180K |
+  | longest now | 192K | 185K | 254K | 283K | 185K | 176K | 221K | 106K |
+  | frames that fit 50 Hz, before | 6% | 4% | 2% | 4% | 1% | 2% | 1% | 4% |
+  | frames that fit 50 Hz, now | 87% | 87% | 89% | 92% | 91% | 95% | 90% | 100% |
+
+  A PAL frame is 142K cycles; the game draws a frame in two of them (25 Hz). No frame now needs
+  more than two (stage 7 had 56, stage 4 6, stage 3 1).
+
+Memory in play: the buffers end at `$4721E`, then the shadow and the two lists (2.1K); `$47A40`–
+`$48BB9` (4.4K) is free. The top block is free up to `$7F600` (`build.py` prints it per stage).
+
+`tools/screen_compare.py` checks what the display shows (through the copper list's bitplane
+pointers) after every frame against the original's drawing code: all 8 stages the same for 2500
+frames, stage 3's vertical and backward scrolling included. `tools/playthrough.py` runs the game
+with its interrupts on the cycle-counted machine through deaths, continues, game overs, new
+games and each stage clear into the next stage, checking at every vertical blank that the
+copper's layout is the one in use.
+
 ## Clipped BOBs
 
 The original draws every moving thing (objects, shots, bullets, the beam, the lasers) with no
 clipping: its screen buffers have a 48-pixel margin either side and 32 lines above and below.
 `src/display.s` (in the resident file) replaces the two drawing routines, `ObjAnimDraw`'s blit
 and `BlitBob`, with ones that clip each blit to what is on the screen, plus the one word either
-side that the blitter's shift needs. It's the first step to smaller buffers and the corkscrew
-scroller (`../original/docs/TODO.md`).
+side that the blitter's shift needs. On the title and text screens it clips to the
+original's buffers; in play the scroller (above) clips to its own.
 
 Clipping also fixes an original bug. An object partly above the top of the buffer, or below its
 bottom, took its line from past the end of the line table, so it was drawn somewhere else in

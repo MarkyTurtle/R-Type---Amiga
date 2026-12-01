@@ -168,6 +168,7 @@ def expected():
         exp[6 + n] = (0x4A2E4, open(os.path.join(BUILD, 'level%d.bin' % (n + 1)), 'rb').read())
     exp[14] = (0x49D48, open(os.path.join(BUILD, 'resident.bin'), 'rb').read())  # FID_RESIDENT -> RES_ORG
     exp[15] = (0x7F600, open(os.path.join(BUILD, 'menu.bin'), 'rb').read())      # FID_MENU -> MENU_ORG
+    exp[16] = (0x7F600, open(os.path.join(BUILD, 'display.bin'), 'rb').read())   # FID_DISPLAY -> DISP_ORG
     return exp
 
 
@@ -175,7 +176,9 @@ def main():
     adf = open(os.path.join(BUILD, 'rtype.adf'), 'rb').read()
     boot = open(os.path.join(BUILD, 'boot.bin'), 'rb').read()
     g, s2 = syms('game_low.bin.lst'), syms('stage2.bin.lst')
-    table = boot[s2['S2FileTable'] - layout()['PIC_PACKED']:][:16 * 12]
+    nfiles = int(re.search(r'^NFILES\s+equ\s+(\d+)', open(os.path.join(HERE, '..', 'src', 'files.i')).read(),
+                           re.M).group(1))
+    table = boot[s2['S2FileTable'] - layout()['PIC_PACKED']:][:nfiles * 12]
     exp = expected()
 
     # 1. the bootblock -------------------------------------------------------------
@@ -375,6 +378,7 @@ def main():
     # 3b. LoadLevel's loads, from LevelTable, for every level -----------------------
     m = Machine(adf)
     m.u.mem_write(0xA4, exp[2][1])
+    m.u.mem_write(exp[14][0], exp[14][1])          # (the resident file: LoadLevel calls it)
     m.u.mem_write(g['FileTable'], table)
     m.fd.ranges = [(g['ByteLoader'], g['Decrunch'])]
     lst = open(os.path.join(BUILD, 'game_low.bin.lst'), errors='replace').read()
@@ -390,9 +394,12 @@ def main():
         m.u.emu_start(g['LoadLevel'], after, count=400_000_000)
         a = exp[6 + n][1]
         row = struct.unpack_from('>H', exp[2][1], g['LevelTable'] + 10 * n + 8 - 0xA4)[0]
+        d = exp[16][1]
         check(m.mem(0x4A2E4, len(a)) == a and m.r16(g['MapWidth']) == row
-              and m.r32(g['LevelTablePtr']) == g['LevelTable'] + 10 * (n + 1) and loads == [6 + n],
-              'LoadLevel, level %d: one file, A and B, at $4A2E4 ($%X bytes), MapWidth $%X' % (n + 1, len(a), row))
+              and m.r32(g['LevelTablePtr']) == g['LevelTable'] + 10 * (n + 1) and loads == [6 + n, 16]
+              and m.mem(exp[16][0], len(d)) == d,
+              'LoadLevel, level %d: one file, A and B, at $4A2E4 ($%X bytes), MapWidth $%X; then the '
+              'scroller' % (n + 1, len(a), row))
 
     # 3c. the stage-skip key (CheatKeys, from Level2Int) ---------------------------
     m = Machine(adf)

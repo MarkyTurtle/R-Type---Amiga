@@ -53,7 +53,9 @@ DrawObjClip:
                 bclr.b  #$0,$23(a0)             ; white: the mask as the graphics too
                 beq.b   .g
                 movea.l a3,a2
-.g:             bra.b   ClipBlit
+.g:             tst.b   (DispMode).l
+                beq.b   ClipBlit
+                jmp     (DJ_CLIPBLIT).l         ; (in play: the scroller's buffers)
 .r:             rts
 
 ;------------------------------------------------------------------------------
@@ -66,8 +68,12 @@ BlitBobClip:
                 add.w   (FineScrollY).l,d3
                 movea.l a2,a3                   ; mask
                 movea.l a1,a2                   ; graphics
-                bsr.b   ClipBlit
-                movem.l (a7)+,d1-d2/a2-a3
+                tst.b   (DispMode).l
+                beq.b   .old
+                jsr     (DJ_CLIPBLIT).l         ; (in play: the scroller's buffers)
+                bra.b   .done
+.old:           bsr.b   ClipBlit
+.done:          movem.l (a7)+,d1-d2/a2-a3
                 rts
 
 ;------------------------------------------------------------------------------
@@ -82,7 +88,8 @@ ClipBlit:
                 moveq   #63,d2
                 and.w   d1,d2                   ; d2 = blit width (words)
                 lsr.w   #8,d1                   ; d1 = lines (BLTSIZE height / 4)
-                moveq   #0,d5
+                beq.w   .none                   ; (0: 1024 rows, nothing drawn - an empty
+                moveq   #0,d5                   ;  object's size, which the original blits)
                 move.w  d2,d5
                 subq.w  #1,d5
                 add.w   d5,d5                   ; d5 = bytes in a plane-row of the graphics

@@ -88,7 +88,7 @@ def level_file(n):
 def equates(path):
     v = {}
     for line in open(path):
-        m = re.match(r'^(\w+)\s+equ\s+(\$?[0-9A-Fa-f]+|\w+(?:[+*]\w+)*)', line)
+        m = re.match(r'^(\w+)\s+equ\s+(\$[0-9A-Fa-f]+|\d+\b|\w+(?:[+*]\w+)*)', line)
         if m:
             x = m.group(2)
             try:
@@ -192,6 +192,16 @@ def main():
     fid = equates(os.path.join(SRC, 'files.i'))
     # 1. the engine, then stage 2 placed to end at $7A7A0 after the packed picture
     game, gsyms = assemble(os.path.join(SRC, 'game.s'), os.path.join(BUILD, 'game_low.bin'))
+    # nothing in the engine may move (the levels are assembled against its addresses,
+    # original/src/engine.i): each hook replaces instructions of the same size
+    for line in open(os.path.join(ROOT, 'original', 'src', 'engine.i')):
+        m = re.match(r'^(\w+)\s+equ\s+\$([0-9A-F]+)', line)
+        if m and m.group(1) in gsyms and gsyms[m.group(1)] != int(m.group(2), 16) and \
+                m.group(1) not in ('Decrunch', 'LoadHighScores', 'SaveHighScores'):  # (disk.s's)
+            sys.exit('the engine moved: %s is at $%X, engine.i says $%s'
+                     % (m.group(1), gsyms[m.group(1)], m.group(2)))
+    if len(game) != os.path.getsize(os.path.join(FILES, 'game_low_000a4.bin')):
+        sys.exit('the engine is not the original size')
     # resident.s against the engine's symbols, then menu.s against both (labels and
     # equates from the listings, without what files.i defines)
     def symfile(lsts):
@@ -208,6 +218,7 @@ def main():
     resident, _ = assemble(os.path.join(SRC, 'resident.s'), os.path.join(BUILD, 'resident.bin'))
     symfile(['game_low.bin.lst', 'resident.bin.lst'])
     menu, _ = assemble(os.path.join(SRC, 'menu.s'), os.path.join(BUILD, 'menu.bin'))
+    display, _ = assemble(os.path.join(SRC, 'scroller.s'), os.path.join(BUILD, 'display.bin'))
     rd = lambda n: open(os.path.join(FILES, n), 'rb').read()
     picture = rd('boot_6efa0.bin')[:0xA3C0]                         # title picture + font
     pic_packed, _ = pack(picture, 'picture')
@@ -247,6 +258,7 @@ def main():
         fid['FID_HISCORE']: ('highscores', bytes(hs), None, False),
         fid['FID_RESIDENT']: ('cheats', resident, fid['RES_ORG'], True),
         fid['FID_MENU']: ('menu', menu, fid['MENU_ORG'], True),
+        fid['FID_DISPLAY']: ('scroller', display, fid['DISP_ORG'], True),
     }
     levels = {}
     for n in range(1, 9):
@@ -278,11 +290,12 @@ def main():
                       'title': 0x52300,
                       'cheats': fid['RES_LIMIT'],  # the level file
                       'menu': fid['MENU_LIMIT'],   # the end of chip memory (512K)
+                      'scroller': fid['DISP_LIMIT'],
                       }.get(name, 0x7C400 if name.startswith('level') else 0x4D300)  # (the MFM buffer)
             if top > limits:
                 sys.exit('%s: the packed data would end at $%X, over $%X' % (name, top, limits))
             raw = top - 512 * ofs.OFSDisk.nblocks(len(p))
-            floor = {'cheats': 0x4935A}.get(name, dest)  # (stage 2 loads it before the
+            floor = {'cheats': 0x4935A, 'scroller': 0x7F400}.get(name, dest)  # (stage 2 loads it before the
             if raw < floor:                        #  engine sets its object table up)
                 sys.exit('%s: its blocks would start at $%X, below $%X' % (name, raw, floor))
         report.append((i, name, len(data), len(p), end - len(data) if end else None, dest))
@@ -337,7 +350,7 @@ def main():
     for i, name, n, p, m, dest in report:
         print('%-4d %-11s %9d %9d %7s  $%05X' % (i, name, n, p, '-' if m is None else m, offsets[i]))
     used = sum(len(stored[i][0]) for i in files)
-    print('free above each level in play: ' + ', '.join('%d: $%05X %.1fK' % (n, t, (0x80000 - t) / 1024)
+    print('free above each level in play (to the scroller at DISP_ORG): ' + ', '.join('%d: $%05X %.1fK' % (n, t, (fid['DISP_ORG'] - t) / 1024)
                                                      for n, t in levels.items()))
     print('files %d bytes on disk; %d blocks free (%d KB)' % (used, disk.free_blocks(), disk.free_blocks() // 2))
     print('wrote %s%s' % (os.path.relpath(out, ROOT), ' (xdftool: files read back through the file system)' if xdf.returncode == 0 else ''))

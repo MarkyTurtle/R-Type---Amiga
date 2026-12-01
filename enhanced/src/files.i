@@ -12,7 +12,8 @@ FID_HISCORE     equ     5       ; the high-score block (512 bytes, stored)
 FID_LEVEL1      equ     6       ; level n, parts A and B together -> $4A2E4: FID_LEVEL1 + n - 1
 FID_RESIDENT    equ     14      ; the cheats' hooks -> RES_ORG (stage 2, once)
 FID_MENU        equ     15      ; the title menu -> MENU_ORG (with the title file)
-NFILES          equ     16
+FID_DISPLAY     equ     16      ; the scroller -> DISP_ORG (LoadLevel, with each level)
+NFILES          equ     17
 
 FT_SIZE         equ     12      ; offset.l, length on the disk.l, unpacked end.l
 
@@ -47,6 +48,19 @@ MJ_SCORE        equ     RES_ORG+30      ; St_HighScore: no table entry after che
 MJ_LOADTITLE    equ     RES_ORG+36      ; LoadShared (jmp): the title file and the menu
 MJ_DRAWOBJ      equ     RES_ORG+42      ; ObjAnimDraw (jmp): the object's blit, clipped
 MJ_BLITBOB      equ     RES_ORG+48      ; BlitBob (jmp): clipped
+MJ_DRAWMAP      equ     RES_ORG+54      ; DrawMap (jmp)
+MJ_SETBPL       equ     RES_ORG+60      ; SetBitplanes (jmp)
+MJ_CLEARPF      equ     RES_ORG+66      ; ClearPlayfield (jmp): the scroller on or off
+MJ_LOADDISP     equ     RES_ORG+72      ; LoadLevel: the scroller's file
+MJ_SWAP         equ     RES_ORG+78      ; SwapScreens (jmp): every frame
+DISP_ORG        equ     $7F600          ; the scroller (scroller.s), in play only: the title
+DISP_LIMIT      equ     $7FE00          ;  menu's place (its blocks read past the MFM buffer)
+DJ_DRAWMAP      equ     DISP_ORG+0
+DJ_SETBPL       equ     DISP_ORG+6
+DJ_ENTER        equ     DISP_ORG+12
+DJ_CLIPBLIT     equ     DISP_ORG+18
+DJ_LEAVE        equ     DISP_ORG+24
+DJ_FRAME        equ     DISP_ORG+30
 
 ; CheatFlags (in the engine, cheats.s): one bit per cheat
 CHEATB_SKIP     equ     0               ; N skips the stage

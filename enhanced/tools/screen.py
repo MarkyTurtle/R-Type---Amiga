@@ -215,9 +215,15 @@ class Title:
     def _loop(self, uc, addr, size, ud):
         if addr not in self.waits:
             return
-        if self.r8(self.g['FrameReady']):          # a frame drawn: show it (SwapScreens)
-            self.shown = self.r32(self.g['DrawBuffer'])
-            self.w32(self.g['DrawBuffer'], SCREEN_A if self.shown == SCREEN_B else SCREEN_B)
+        if self.r8(self.g['FrameReady']):          # a frame drawn: show it (SwapScreens,
+            self.shown = self.r32(self.g['DrawBuffer'])  # with the game's own SetBitplanes)
+            ctx = uc.context_save()
+            sp = 0x7FF00 - 4
+            self.w32(sp, RET + 4)
+            self.w16(RET + 4, 0x4E72); self.w16(RET + 6, 0x2700)
+            uc.reg_write(UC_M68K_REG_A7, sp)
+            uc.emu_start(self.g['SetBitplanes'], RET + 4, count=100_000)
+            uc.context_restore(ctx)
             self.w8(self.g['FrameReady'], 0)
             self.w32(self.g['VblCount'], self.r32(self.g['VblCount']) + 1)
             self.frame += 1
@@ -259,6 +265,74 @@ class Title:
                     ch = chr(cs[i]); break
             out += ch
         return out
+
+    def copper_lines(self, lines=192, top=0x2C):
+        """the address of plane p's line k on the screen, as the copper list sets the bitplane
+        pointers and modulo: run through it (moves, waits, a jump through COP2LC) ->
+        [(ptrs of the 4 planes at line k) for k in range(lines)]"""
+        ptr, mod = [0, 0, 0, 0], 0
+        cop2 = self.r32(CUSTOM + 0x84)
+        events = []                       # (from raster line, ptrs, modulo)
+        eff = 0
+        pc = self.g['CopperList']
+        for _ in range(1000):
+            w1, w2 = self.r16(pc), self.r16(pc + 2)
+            pc += 4
+            if not w1 & 1:
+                reg = w1 & 0x1FE
+                if 0xE0 <= reg <= 0xEE:
+                    p, lo = (reg - 0xE0) // 4, reg & 2
+                    ptr[p] = (ptr[p] & 0xFFFF0000) | w2 if lo else (ptr[p] & 0xFFFF) | (w2 << 16)
+                    events.append((eff, list(ptr), mod))
+                elif reg == 0x108:
+                    mod = w2
+                    events.append((eff, list(ptr), mod))
+                elif reg == 0x84:
+                    cop2 = (cop2 & 0xFFFF) | (w2 << 16)
+                elif reg == 0x86:
+                    cop2 = (cop2 & 0xFFFF0000) | w2
+                elif reg == 0x8A:
+                    pc = cop2
+            else:
+                if w1 == 0xFFFF and w2 == 0xFFFE:
+                    break
+                v, h = w1 >> 8, w1 & 0xFE
+                eff = v + 1 if h >= 0xD0 else v
+                if v >= top + lines:
+                    break
+        out = []
+        for k in range(lines):
+            line = top + k
+            e = [ev for ev in events if ev[0] <= line][-1]
+            start = max(e[0], top)
+            out.append([q + (line - start) * (40 + e[2]) for q in e[1]])
+        return out
+
+    def playfield(self, lines=192):
+        """what the display shows of the playfield, through the copper list: 'lines' lines of
+        4 planes x 40 bytes (as fetched)"""
+        out = bytearray()
+        for ptrs in self.copper_lines(lines):
+            for q in ptrs:
+                out += bytes(self.u.mem_read(q, 40))
+        return bytes(out)
+
+    def png_view(self, path):
+        """the playfield as shown (any layout), 320 x 192"""
+        from PIL import Image
+        cols = [0] + [self.r16(self.g['CopColours'] + 4 * i) for i in range(15)]
+        rgb = [((c >> 8 & 15) * 17, (c >> 4 & 15) * 17, (c & 15) * 17) for c in cols]
+        pf = self.playfield()
+        img = Image.new('RGB', (320, 192))
+        px = img.load()
+        for y in range(192):
+            for x in range(320):
+                byte, bit = x >> 3, 7 - (x & 7)
+                c = 0
+                for p in range(4):
+                    c |= (pf[(y * 4 + p) * 40 + byte] >> bit & 1) << p
+                px[x, y] = rgb[c]
+        img.resize((640, 384), Image.NEAREST).save(path)
 
     def png(self, path, buf=None):
         from PIL import Image

@@ -29,6 +29,11 @@
                 jmp     (LoadTitle).l
                 jmp     (DrawObjClip).l
                 jmp     (BlitBobClip).l
+                jmp     (DrawMapHook).l
+                jmp     (SetBplHook).l
+                jmp     (ClearPfHook).l
+                jmp     (LoadDisplay).l
+                jmp     (SwapHook).l
 
 RES_IN_FIRE     equ     4               ; (menu.s: IN_FIRE)
 
@@ -150,6 +155,61 @@ CheatScore:
 .r:             rts
 
 ;==============================================================================
+; The scroller's hooks (scroller.s, loaded with each level to DISP_ORG).  In
+; play (DispMode) they go to it; on the title and the text screens they do
+; what the original did.
+;==============================================================================
+; DrawMapHook: DrawMap (jumped to), in place of its first move
+DrawMapHook:
+                tst.b   (DispMode).l
+                beq.b   .o
+                jmp     (DJ_DRAWMAP).l
+.o:             move.w  #$32,$66(a6)
+                jmp     (DrawMap+6).l
+
+; SetBplHook: SetBitplanes (jumped to), in place of its first move
+SetBplHook:
+                tst.b   (DispMode).l
+                beq.b   .o
+                jmp     (DJ_SETBPL).l
+.o:             move.w  (ScrollBplcon1).l,(CopBplcon1).l
+                jmp     (SetBitplanes+10).l
+
+; ClearPfHook: ClearPlayfield (jumped to).  From StartLevel: a level is
+; starting, the scroller takes over (it clears its buffers).  From anywhere
+; else: a text screen or the title, the original's layout again.
+ClearPfHook:
+                cmpi.l  #StartLevel+4,(a7)
+                bne.b   .other
+                jmp     (DJ_ENTER).l            ; (it sets DispMode when it's ready)
+.other:         tst.b   (DispMode).l
+                beq.b   .clear
+                clr.b   (DispMode).l
+                jsr     (DJ_LEAVE).l
+.clear:         lea.l   (REGION_START).l,a0
+                jmp     (ClearPlayfield+6).l
+REGION_START    equ     $2D1BA
+
+; SwapHook: SwapScreens (jumped to), every frame from the copper interrupt,
+; in place of its first subq: in play, the scroller's copper detour reset
+SwapHook:
+                tst.b   (DispMode).l
+                beq.b   .o
+                jsr     (DJ_FRAME).l
+.o:             subq.w  #$1,(FlipCountdown).l
+                jmp     (SwapScreens+6).l
+
+; LoadDisplay: LoadLevel, after the level's file: the scroller's
+LoadDisplay:
+                movem.l d0-d7/a0-a6,-(a7)
+                moveq   #FID_DISPLAY,d0
+                moveq   #0,d1
+                move.l  #DISP_ORG,d2
+                jsr     (LoadTracksCached).l
+                movem.l (a7)+,d0-d7/a0-a6
+                rts
+
+;==============================================================================
 ; Settings and state, kept for the whole session (menu.s sets them)
 ;==============================================================================
 MenuHeld:       dc.b    $FF             ; the input last frame (nothing pressed at first)
@@ -158,6 +218,7 @@ MenuInTitle:    dc.b    0               ; the title is running (not a game)
 StartStage:     dc.b    0               ; 0-7
 Weapons:        dc.b    0               ; 0 off, 1-3 = LaserType + 1
 CheatUsed:      dc.b    0               ; this game had a cheat on
+DispMode:       dc.b    0               ; a level is playing: the scroller draws
                 even
 
                 include "display.s"             ; the clipped BOB blits

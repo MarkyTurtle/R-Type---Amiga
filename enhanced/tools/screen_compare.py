@@ -2,9 +2,9 @@
 emulator (tools/screen.py's Amiga, its blitter on) from the same enhanced level file:
   - 'ref':  the engine with the original drawing code put back (the hooks' bytes from
             original/files/game_low_000a4.bin), so the BOBs are drawn as the original did;
-  - 'enh':  the engine as built (the clipped BOB blits of display.s, ...).
-After every frame the part of the shown buffer that is on the screen (the 20 words fetched of
-each plane's line, the 192 lines from 32 + FineScrollY) must be the same.  The ship is
+  - 'enh':  the engine as built (the scroller, scroller.s, and the clipped BOBs).
+After every frame what the display shows (read through the copper list's bitplane pointers and
+modulo: 192 lines of the 20 words fetched of each plane) must be the same.  The ship is
 invincible and fires in bursts.
 
 The original writes outside its screen buffers now and then: an object whose y is off the
@@ -14,6 +14,9 @@ doesn't.  The 'ref' run draws the original's way but with the line from y itself
 out the writes outside the buffer (counted), as if the buffer had no edges.
 
     python3 enhanced/tools/screen_compare.py [levels] [--frames N] [--png]
+                                             [--mortal] [--complete F]
+  --mortal: no invincibility, so the ship dies (the level restarts, then game over);
+  --complete F: the stage ends at frame F (the stage-clear screen, the original's layout).
 """
 import os, sys, struct
 from unicorn import UC_HOOK_CODE
@@ -26,8 +29,10 @@ ORIG_LOW = os.path.join(FILES, 'game_low_000a4.bin')
 VIEW_TOP, VIEW_LINES, VIEW_BYTE, VIEW_BYTES = 32, 192, 6, 40
 BUF_BYTES = 0xDD00
 RES_ORG = 0x49D48
-HOOKS = ((RES_ORG + 42, 10), (RES_ORG + 48, 6))   # MJ_DRAWOBJ, MJ_BLITBOB: the jmp's length
-                                                # in the engine, with what it replaced
+HOOKS = ((RES_ORG + 42, 10), (RES_ORG + 48, 6),  # MJ_DRAWOBJ, MJ_BLITBOB, MJ_DRAWMAP,
+         (RES_ORG + 54, 6), (RES_ORG + 60, 10),   #  MJ_SETBPL, MJ_CLEARPF: each jmp's
+         (RES_ORG + 66, 6))                       #  length in the engine, with what it
+                                                  #  replaced
 
 
 class Run(Level):
@@ -80,19 +85,20 @@ class Run(Level):
         uc.reg_write(UC_M68K_REG_D3, (y * LINE) & 0xFFFFFFFF)
 
     def view(self):
-        fy = self.r16(self.g['FineScrollY'])
-        out = bytearray()
-        for y in range(VIEW_TOP + fy, VIEW_TOP + fy + VIEW_LINES):
-            row = bytes(self.u.mem_read(self.shown + y * LINE, LINE))
-            for p in range(4):
-                out += row[p * 52 + VIEW_BYTE:p * 52 + VIEW_BYTE + VIEW_BYTES]
-        return bytes(out)
+        return self.playfield()
 
 
-def compare(n, frames):
+def compare(n, frames, mortal=False, complete=None):
     r, e = Run(n, 'ref'), Run(n, 'enh')
+    for x in (r, e):
+        if mortal:
+            x.w8(x.g['CheatFlags'], 0)
+            x.w16(x.g['Lives'], 2)
     for f in range(frames):
         fire = f % 4 < 2
+        if complete is not None and f == complete:
+            for x in (r, e):
+                x.w8(x.g['LevelComplete'], 0xFF)
         r.frames(1, fire=fire); e.frames(1, fire=fire)
         if r.view() != e.view():
             vr, ve = r.view(), e.view()
@@ -107,16 +113,20 @@ if __name__ == '__main__':
     frames = 300
     if '--frames' in sys.argv:
         frames = int(sys.argv[sys.argv.index('--frames') + 1]); args.remove(str(frames))
+    mortal = '--mortal' in sys.argv
+    complete = None
+    if '--complete' in sys.argv:
+        complete = int(sys.argv[sys.argv.index('--complete') + 1]); args.remove(str(complete))
     bad = 0
     for n in [int(a) for a in args] or range(1, 9):
-        r, e, d = compare(n, frames)
+        r, e, d = compare(n, frames, mortal, complete)
         if d:
             bad += 1
             print('level %d: DIFFERENT at frame %d, screen line %d, plane %d, byte %d' % ((n,) + d))
         else:
             print('level %d: the screen is the same for %d frames (scroll x %d)' % (n, frames, r.var('ScrollX', 2)))
         if '--png' in sys.argv:
-            r.png(os.path.join(BUILD, 'cmp%d_ref.png' % n)); e.png(os.path.join(BUILD, 'cmp%d_enh.png' % n))
+            r.png_view(os.path.join(BUILD, 'cmp%d_ref.png' % n)); e.png_view(os.path.join(BUILD, 'cmp%d_enh.png' % n))
         if r.outside:
             fr = sorted(set(f for f, a in r.outside))
             print('   the original drew outside its buffer in %d frames (first %d), left out here'

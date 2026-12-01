@@ -1,0 +1,625 @@
+;==============================================================================
+; R-Type (enhanced): the corkscrew scroller
+;==============================================================================
+; Loaded with every level (LoadLevel) to DISP_ORG, the top of memory, which is
+; free during play (the title menu and the byte loader's MFM buffer use it
+; on the title and while loading).  Used only while a level is playing: from
+; StartLevel's ClearPlayfield (DispEnter) until the next ClearPlayfield, for
+; the stage-clear, game-over or ending text, or the title (DispLeave).  Those
+; screens keep the original's layout.  The resident file's hooks in the
+; engine come here while DispMode is set.
+;
+; The original redraws all 20 x 13 tiles into the back buffer every frame
+; (about 128K cycles of a 25 Hz frame, docs/TODO.md).  Here:
+;
+; Three buffers in the original's screen memory: two shown in turn and a
+; pristine one with only the tiles.  A buffer is 208 lines (13 tile rows) of
+; 4 interleaved planes x 21 words: the 20 fetched and one never shown.  The
+; display's bitplane pointers move on 2 bytes for every 16 pixels scrolled
+; (a corkscrew: each plane's line is a row of it; the word scrolled off the
+; left of one becomes the hidden 21st word of the one before), so map column
+; c of plane-row R is always at buffer + 2c + 42R, the same place in all
+; three buffers.  The buffers grow by 2 bytes a column (RUNON at the end).
+;
+; Each frame, into the buffer being drawn (X; the other shown one is Y):
+;  1. what X's list says to copy back from the pristine buffer: the BOBs it
+;     had two frames ago, and the tiles that changed while Y was drawn (or
+;     the whole buffer, when the list overflowed);
+;  2. the visible map (21 columns x 13 rows) against SHADOW, the tile each
+;     slot of the pristine buffer holds: a tile that differs (a new column,
+;     a tile animation, a destroyed block, a patch) is drawn into the
+;     pristine buffer and X, and put on Y's list.  The tile animations run
+;     for the 20 visible columns as DrawMap ran them;
+;  3. the game's BOBs (DispClipBlit), clipped to what is shown, each one put
+;     on X's list.
+; SHADOW's slots are the screen's 21 columns; when the scroll moves on a
+; column they move with it (ShadowFollow).
+;==============================================================================
+
+                include "files.i"
+                include "game_syms.i"
+
+                org     DISP_ORG
+
+; the jump table (DJ_* in files.i)
+                jmp     (DispDrawMap).l
+                jmp     (DispSetBitplanes).l
+                jmp     (DispEnter).l
+                jmp     (DispClipBlit).l
+                jmp     (DispLeave).l
+                jmp     (DispFrame).l
+
+PR_BYTES        equ     42              ; a plane's line: 20 words fetched, 1 hidden
+PF_LINE         equ     4*PR_BYTES      ; a line, 168
+PF_LINES        equ     208             ; 13 tile rows
+PF_COLS         equ     21
+PF_ROWS         equ     13
+STRIDE          equ     846*PR_BYTES    ; a buffer: 2 + 208 lines + RUNON + 2, in plane-rows
+REGION          equ     $2D1BA          ; the original's screens
+BASE0           equ     REGION+2        ; (2 bytes before for a BOB's left spill)
+BASE1           equ     BASE0+STRIDE
+PRIS            equ     BASE1+STRIDE
+SHADOW          equ     REGION+3*STRIDE ; PF_ROWS x PF_COLS words
+MAXRECT         equ     96
+LIST0           equ     SHADOW+PF_ROWS*PF_COLS*2
+LIST1           equ     LIST0+MAXRECT*8
+WORK_END        equ     LIST1+MAXRECT*8
+                ifgt    WORK_END-$48BBA
+                fail    "the buffers and lists are over the screens' memory"
+                endc
+                ifgt    PF_LINES*PF_LINE+2*270+4-STRIDE   ; (stage 1: 268 columns)
+                fail    "no room for the corkscrew's run-on"
+                endc
+
+VIEW_TOP        equ     32              ; the original's buffer: line of the view's top
+VIEW_LEFT       equ     48              ; and its x
+VIEW_LINES      equ     192
+ROW_TABLE       equ     $48BFA          ; the map's row pointers (BuildMapRows)
+
+; a buffer: +0.l base  +4.w scroll bytes  +6.w the line at the top of the
+; screen (ScrollY mod 208)  +8.w rects  +10.b all  +12.l its list
+B_BASE          equ     0
+B_S             equ     4
+B_V             equ     6
+B_N             equ     8
+B_ALL           equ     10
+B_LIST          equ     12
+B_SIZE          equ     16
+
+;==============================================================================
+; DispEnter: from StartLevel's ClearPlayfield.  The three buffers cleared,
+; every slot of SHADOW unknown (so the first frame draws every tile), the
+; copper's bitplane modulos for the new layout.
+;==============================================================================
+DispEnter:
+                movem.l d0-d7/a0-a6,-(a7)
+                lea.l   (CUSTOM).l,a6
+                lea.l   (REGION).l,a0
+                moveq   #2,d1
+.clear:         btst.b  #$6,$2(a6)
+                bne.b   .clear
+                move.l  #$FFFFFFFF,$44(a6)
+                move.l  #$01000000,$40(a6)      ; D only: zeros
+                clr.w   $66(a6)
+                move.l  a0,$54(a6)
+                move.w  #(846<<6)|PF_COLS,$58(a6)
+                adda.l  #STRIDE,a0
+                dbra    d1,.clear
+                move.w  #$7FFF,(ShadowCol).l    ; (the first frame: all unknown)
+                lea.l   (Buf0).l,a0
+                bsr.b   .init
+                lea.l   (Buf1).l,a0
+                bsr.b   .init
+                move.l  #BASE0,(DrawBuffer).l
+                bsr.w   FindWaitEC              ; the copper list's wait for line $EC:
+                lea.l   4(a0),a1
+                move.l  a1,(CopperBack).l       ;  where SubList goes back to,
+                movea.l a0,a1
+                lea.l   (Buf0).l,a0
+                bsr.w   BuildSubList            ;  SubList (no split yet),
+                bsr.w   DispFrame
+                move.l  #$008A0000,(a1)         ;  and a jump to it (COPJMP2) instead
+                bsr.w   FindModulos             ; the bitplane modulos for these buffers
+                move.w  #PF_LINE-40,(a0)
+                move.w  #PF_LINE-40,(a1)
+.w:             btst.b  #$6,$2(a6)
+                bne.b   .w
+                st.b    (DispMode).l            ; ready: the hooks come here now
+                movem.l (a7)+,d0-d7/a0-a6
+                rts
+.init:          clr.l   B_S(a0)
+                clr.w   B_N(a0)
+                clr.b   B_ALL(a0)
+                rts
+
+; DispLeave: from any other ClearPlayfield: the original's layout again.
+DispLeave:
+                movem.l d0/a0-a1,-(a7)
+                bsr.w   FindWaitEC
+                move.l  #$EC01FFFE,(a0)
+                bsr.w   FindModulos
+                move.w  #$A8,(a0)
+                move.w  #$A8,(a1)
+                move.l  #SCREEN_A,d0            ; as SetBitplanes left it
+                tst.b   (BufferToggle).l
+                bne.b   .a
+                move.l  #SCREEN_B,d0
+.a:             move.l  d0,(DrawBuffer).l
+                movem.l (a7)+,d0/a0-a1
+                rts
+
+; FindModulos -> a0, a1 = the copper list's BPL1MOD and BPL2MOD values (the
+; first, the playfield's)
+FindModulos:
+                lea.l   (CopperList).l,a0
+.f1:            cmp.w   #$0108,(a0)+
+                bne.b   .f1
+                lea.l   (CopperList).l,a1
+.f2:            cmp.w   #$010A,(a1)+
+                bne.b   .f2
+                rts
+
+; FindWaitEC -> a0 = the copper list's wait for line $EC (or the jump that
+; replaced it)
+FindWaitEC:
+                lea.l   (CopperList).l,a0
+.f:             cmp.l   #$EC01FFFE,(a0)
+                beq.b   .r
+                cmp.l   #$008A0000,(a0)
+                beq.b   .r
+                addq.l  #4,a0
+                bra.b   .f
+.r:             rts
+
+; DispFrame: SwapScreens, every frame (at line $EC, after the copper has
+; been through SubList): COP2LC back to SubList for the next frame (SubList
+; leaves it at its way back).
+DispFrame:
+                move.l  #SubList,(CUSTOM+$84).l
+                rts
+
+; BuildSubList: SubList for the buffer just shown, a0: when its top line V is
+; more than 16 lines down, the screen reaches the buffer's bottom and wraps:
+; the bitplane pointers go back to its top line at screen line 208 - V.
+; Then the wait for line $EC that the jump replaced, and the way back.
+BuildSubList:
+                movem.l d0-d3/a0-a2,-(a7)
+                lea.l   (SubList).l,a1
+                move.w  B_V(a0),d0
+                move.w  #PF_LINES-VIEW_LINES,d1
+                cmp.w   d1,d0
+                bls.b   .nosplit
+                move.w  #PF_LINES+$2C-1,d1      ; the raster line before the split
+                sub.w   d0,d1
+                lsl.w   #8,d1
+                move.b  #$DF,d1
+                move.w  d1,(a1)+                ; wait for its end
+                move.w  #$FFFE,(a1)+
+                move.l  B_BASE(a0),d2
+                moveq   #0,d3
+                move.w  B_S(a0),d3
+                add.l   d3,d2                   ; the buffer's top line
+                move.w  #$00E0,d1
+                moveq   #3,d3
+.p:             swap    d2
+                move.w  d1,(a1)+
+                move.w  d2,(a1)+
+                addq.w  #2,d1
+                swap    d2
+                move.w  d1,(a1)+
+                move.w  d2,(a1)+
+                addq.w  #2,d1
+                add.l   #PR_BYTES,d2
+                dbra    d3,.p
+.nosplit:       move.l  #$EC01FFFE,(a1)+        ; the wait the jump replaced
+                move.l  (CopperBack).l,d0       ; then back, past the jump
+                move.w  #$0084,(a1)+            ; COP2LC
+                swap    d0
+                move.w  d0,(a1)+
+                move.w  #$0086,(a1)+
+                swap    d0
+                move.w  d0,(a1)+
+                move.l  #$008A0000,(a1)+        ; COPJMP2
+                movem.l (a7)+,d0-d3/a0-a2
+                rts
+
+; CurBuf -> a0 = the buffer being drawn (DrawBuffer), a1 = the other.  Uses d7.
+CurBuf:
+                lea.l   (Buf0).l,a0
+                lea.l   (Buf1).l,a1
+                move.l  (DrawBuffer).l,d7
+                cmp.l   (a0),d7
+                beq.b   .r
+                exg     a0,a1
+.r:             rts
+
+;==============================================================================
+; DispSetBitplanes: SetBitplanes, from SwapScreens (in the copper
+; interrupt): the buffer just drawn is shown, the other one is drawn next.
+;==============================================================================
+DispSetBitplanes:
+                move.w  (ScrollBplcon1).l,(CopBplcon1).l
+                eori.b  #$FF,(BufferToggle).l
+                bsr.w   CurBuf
+                move.l  B_BASE(a1),(DrawBuffer).l
+                bsr.w   BuildSubList
+                move.l  B_BASE(a0),d0
+                moveq   #0,d1
+                move.w  B_S(a0),d1
+                add.l   d1,d0
+                move.w  B_V(a0),d1
+                mulu.w  #PF_LINE,d1
+                add.l   d1,d0
+                lea.l   (CopBplPtrs).l,a0
+                moveq   #3,d1
+                moveq   #PR_BYTES,d2
+                jmp     (SetCopperPtrs).l
+
+;==============================================================================
+; DispDrawMap: DrawMap.  The fine scroll as DrawMap sets it, then the
+; buffer brought up to date: steps 1 and 2 above.
+;==============================================================================
+DispDrawMap:
+                moveq   #0,d0
+                move.w  (ScrollX).l,d0
+                move.w  d0,d1
+                and.w   #$F,d1
+                move.w  d1,(FineScrollX).l
+                neg.w   d1
+                add.w   #$F,d1
+                move.w  d1,d2
+                lsl.w   #$4,d1
+                or.w    d2,d1
+                move.w  d1,(ScrollBplcon1).l
+                lsr.w   #$3,d0
+                and.w   #$FFFE,d0               ; d0 = 2 x the first column (as DrawMap)
+                move.w  (ScrollY).l,d2
+                move.w  d2,d3
+                and.w   #$F,d3
+                move.w  d3,(FineScrollY).l
+                lsr.w   #$2,d2
+                and.w   #$FFFC,d2               ; d2 = the first row x 4
+                moveq   #0,d4
+                move.w  d2,d4
+                lsr.w   #2,d4
+                divu.w  #PF_ROWS,d4
+                swap    d4                      ; d4 = its slot: map row mod 13
+                move.w  d4,(FirstSlot).l
+                bsr.w   CurBuf
+                move.l  a0,(CurBufPtr).l
+                move.l  a1,(OtherBufPtr).l
+                move.w  d0,B_S(a0)
+                lsl.w   #4,d4
+                add.w   d3,d4
+                move.w  d4,B_V(a0)              ; the screen's top line in the buffer
+                movea.l a0,a5
+                ; 1. copy back from the pristine buffer
+.wait1:         btst.b  #$6,$2(a6)
+                bne.b   .wait1
+                move.l  #$FFFFFFFF,$44(a6)
+                move.l  #$09F00000,$40(a6)      ; A -> D
+                tst.b   B_ALL(a5)
+                beq.b   .rects
+                clr.b   B_ALL(a5)
+                clr.w   B_N(a5)
+                clr.l   $64(a6)                 ; AMOD, DMOD 0
+                move.l  #REGION+2*STRIDE,$50(a6)
+                move.l  B_BASE(a5),d7
+                subq.l  #2,d7
+                move.l  d7,$54(a6)
+                move.w  #(846<<6)|PF_COLS,$58(a6)
+                bra.b   .scan
+.rects:         move.w  B_N(a5),d7
+                beq.b   .scan
+                clr.w   B_N(a5)
+                subq.w  #1,d7
+                movea.l B_LIST(a5),a4
+                move.l  B_BASE(a5),d6
+.rect:          move.l  (a4)+,d5                ; offset
+                move.l  (a4)+,d4                ; size, modulo
+.wait2:         btst.b  #$6,$2(a6)
+                bne.b   .wait2
+                move.w  d4,$64(a6)
+                move.w  d4,$66(a6)
+                move.l  d5,d1
+                add.l   #PRIS,d1
+                move.l  d1,$50(a6)
+                add.l   d6,d5
+                move.l  d5,$54(a6)
+                swap    d4
+                move.w  d4,$58(a6)
+                dbra    d7,.rect
+                ; 2. the map against SHADOW
+.scan:          bsr.w   ShadowFollow            ; SHADOW moved with the scroll
+                lea.l   (ROW_TABLE).l,a0
+                movea.l (a0,d2.w),a0
+                adda.l  d0,a0                   ; a0 = the first cell
+                movea.l (MapRowBytes).l,a2
+                suba.w  #2*PF_COLS,a2           ; a2 = to the next row's first cell
+                movea.l (LV_Tiles).l,a3
+                move.l  B_BASE(a5),d6
+                sub.l   #PRIS,d6                ; d6 = from the pristine buffer to X
+                move.w  (FirstSlot).l,d4        ; d4 = the row's slot
+                move.w  #$4FFF,d5               ; (the tile and bit 14, the animation:
+.wait3:         btst.b  #$6,$2(a6)              ;  an animated cell never matches)
+                bne.b   .wait3
+                move.l  #$09F00000,$40(a6)
+                clr.w   $64(a6)                 ; AMOD
+                move.w  #PR_BYTES-2,$66(a6)     ; DMOD
+                moveq   #PF_ROWS-1,d3
+.row:           move.w  d4,d7                   ; a1 = the row's first tile in the
+                mulu.w  #16*PF_LINE,d7          ;  pristine buffer, a4 = its SHADOW
+                add.l   #PRIS,d7
+                add.l   d0,d7
+                movea.l d7,a1
+                move.w  d4,d7
+                mulu.w  #2*PF_COLS,d7
+                lea.l   (SHADOW).l,a4
+                adda.w  d7,a4
+                moveq   #19,d2                  ; (d2, d3 count as DrawMap's do: the
+.col:           move.w  (a0)+,d1                ;  tile animations use them)
+                and.w   d5,d1
+                cmp.w   (a4)+,d1
+                bne.b   .diff
+.same:          addq.l  #2,a1
+                dbra    d2,.col
+                move.w  (a0)+,d1                ; the hidden 21st column: no animation
+                and.w   #$FFF,d1                ;  (when it is shown it is one of the
+                cmp.w   (a4)+,d1                ;  20)
+                beq.b   .same2
+                move.w  d1,-2(a4)
+                bsr.w   DrawTile
+.same2:         adda.l  a2,a0
+                addq.w  #1,d4
+                cmp.w   #PF_ROWS,d4
+                bne.b   .nw
+                moveq   #0,d4
+.nw:            dbra    d3,.row
+                rts
+.diff:          btst    #$E,d1
+                beq.b   .draw
+                movem.l d0/d2-d7/a1-a5,-(a7)    ; a tile animation (level 1's Blasters),
+                moveq   #0,d1                   ;  called as DrawMap calls it
+                move.w  -2(a0),d1
+                moveq   #0,d0
+                move.w  (ScrollX).l,d0
+                lsr.w   #$3,d0
+                and.w   #$FFFE,d0
+                move.w  d1,d7
+                and.w   #$F,d7
+                lsl.w   #$2,d7
+                movea.l (LV_TileAnims).l,a4
+                movea.l (a4,d7.w),a4
+                jsr     (a4)
+                movem.l (a7)+,d0/d2-d7/a1-a5
+                and.w   #$FFF,d1
+                cmp.w   -2(a4),d1
+                beq.b   .same
+.draw:          move.w  d1,-2(a4)
+                bsr.w   DrawTile
+                bra.b   .same
+
+; ShadowFollow: d0 = 2 x the first column.  SHADOW's slots are the screen's
+; columns, and the buffer's rows (map row mod 13, which a vertical scroll
+; doesn't move): when the scroll moves on one column they move with it (the
+; new one unknown); a bigger jump, all unknown.
+ShadowFollow:
+                movem.l d0-d3/a0-a1,-(a7)
+                lsr.w   #1,d0
+                move.w  d0,d1
+                sub.w   (ShadowCol).l,d1
+                move.w  d0,(ShadowCol).l
+                tst.w   d1
+                beq.b   .r
+                cmp.w   #1,d1
+                beq.b   .left
+                cmp.w   #-1,d1
+                beq.b   .right
+.all:           lea.l   (SHADOW).l,a0
+                move.w  #PF_ROWS*PF_COLS-1,d0
+.a:             move.w  #$FFFF,(a0)+
+                dbra    d0,.a
+.r:             movem.l (a7)+,d0-d3/a0-a1
+                rts
+.left:          lea.l   (SHADOW).l,a0           ; on one column: each row's slots move
+                moveq   #PF_ROWS-1,d1           ;  one to the left
+.l1:            lea.l   2(a0),a1
+                moveq   #PF_COLS-2,d0
+.l2:            move.w  (a1)+,(a0)+
+                dbra    d0,.l2
+                move.w  #$FFFF,(a0)+
+                dbra    d1,.l1
+                bra.b   .r
+.right:         lea.l   (SHADOW+PF_ROWS*PF_COLS*2).l,a0 ; back one: to the right
+                moveq   #PF_ROWS-1,d1
+.r1:            lea.l   -2(a0),a1
+                moveq   #PF_COLS-2,d0
+.r2:            move.w  -(a1),-(a0)
+                dbra    d0,.r2
+                move.w  #$FFFF,-(a0)
+                dbra    d1,.r1
+                bra.b   .r
+
+; DrawTile: tile d1 into the pristine buffer at a1 and into X (d6 on), and on
+; Y's list.  Blitter: A -> D, AMOD 0, DMOD 40 set.
+DrawTile:
+                and.l   #$FFF,d1
+                lsl.l   #$7,d1
+                add.l   a3,d1
+.w1:            btst.b  #$6,$2(a6)
+                bne.b   .w1
+                move.l  d1,$50(a6)
+                move.l  a1,$54(a6)
+                move.w  #$1001,$58(a6)
+                move.l  a1,d7
+                add.l   d6,d7
+.w2:            btst.b  #$6,$2(a6)
+                bne.b   .w2
+                move.l  d1,$50(a6)
+                move.l  d7,$54(a6)
+                move.w  #$1001,$58(a6)
+                move.l  a1,d7
+                sub.l   #PRIS,d7                ; the offset
+                move.l  #($1001<<16)|(PR_BYTES-2),d1
+                movea.l (OtherBufPtr).l,a5
+                bra.w   AddRect
+
+; AddRect: d7 = offset, d1 = size.w << 16 | modulo.w, a5 = the buffer: onto
+; its list (or, when full, the whole buffer).  Uses d7.
+AddRect:
+                tst.b   B_ALL(a5)
+                bne.b   .r
+                move.l  a4,-(a7)
+                move.l  d7,-(a7)
+                move.w  B_N(a5),d7
+                cmp.w   #MAXRECT,d7
+                bcc.b   .full
+                addq.w  #1,B_N(a5)
+                lsl.w   #3,d7
+                movea.l B_LIST(a5),a4
+                adda.w  d7,a4
+                move.l  (a7)+,(a4)+
+                move.l  d1,(a4)
+                movea.l (a7)+,a4
+.r:             rts
+.full:          st.b    B_ALL(a5)
+                addq.l  #4,a7
+                movea.l (a7)+,a4
+                rts
+
+;==============================================================================
+; DispClipBlit: a BOB, as ClipBlit (display.s) for the original's buffers:
+; d0.w = x, d3.w = y in the original's buffer, d1.w = BLTSIZE, a2 = graphics,
+; a3 = mask.  Clipped to the 192 lines shown and the 20 words fetched plus
+; one either side.  On the buffer's lines from B_V on, wrapping at its
+; bottom (two blits when it is across the wrap); each blit put on X's list.
+; Uses d0-d4/a2-a3.
+;==============================================================================
+DispClipBlit:
+                movem.l d5-d7/a4-a5,-(a7)
+                movea.l (CurBufPtr).l,a5
+                sub.w   #VIEW_LEFT,d0
+                sub.w   #VIEW_TOP,d3
+                sub.w   (FineScrollY).l,d3      ; d3 = the line on the screen
+                moveq   #63,d2
+                and.w   d1,d2                   ; d2 = blit width
+                lsr.w   #8,d1                   ; d1 = lines
+                beq.w   .none                   ; (0: the blitter's 1024 rows, of one word
+                moveq   #0,d5                   ;  and no mask - some objects draw nothing so)
+                move.w  d2,d5
+                subq.w  #1,d5
+                add.w   d5,d5                   ; d5 = the graphics' plane-row
+                tst.w   d3                      ; above the screen?
+                bpl.b   .bottom
+                move.w  d3,d7
+                neg.w   d7
+                sub.w   d7,d1
+                ble.w   .none
+                moveq   #0,d3
+                mulu.w  d5,d7
+                lsl.l   #2,d7
+                adda.l  d7,a2
+                adda.l  d7,a3
+.bottom:        move.w  #VIEW_LINES,d6
+                sub.w   d3,d6
+                ble.w   .none
+                cmp.w   d6,d1
+                ble.b   .left
+                move.w  d6,d1
+.left:          move.w  d0,d4
+                and.w   #$F,d4
+                ror.w   #4,d4
+                asr.w   #4,d0
+                moveq   #-1,d7
+                sub.w   d0,d7
+                ble.b   .right
+                sub.w   d7,d2
+                ble.w   .none
+                moveq   #-1,d0
+                add.w   d7,d7
+                adda.w  d7,a2
+                adda.w  d7,a3
+.right:         move.w  d0,d7
+                add.w   d2,d7
+                sub.w   #PF_COLS-1+1,d7         ; words past the hidden one
+                ble.b   .lines
+                sub.w   d7,d2
+                ble.w   .none
+.lines:         add.w   d0,d0
+                add.w   B_S(a5),d0              ; d0 = the first word's byte in a line
+                move.w  d2,d6
+                add.w   d6,d6
+                sub.w   d6,d5                   ; d5 = graphics modulo
+                moveq   #PR_BYTES,d7
+                sub.w   d6,d7                   ; d7 = screen modulo
+                add.w   B_V(a5),d3              ; the buffer's line
+                cmp.w   #PF_LINES,d3
+                bcs.b   .wrap
+                sub.w   #PF_LINES,d3
+.wrap:          move.w  #PF_LINES,d6
+                sub.w   d3,d6                   ; lines to the buffer's bottom
+                cmp.w   d6,d1
+                ble.b   .one
+                move.l  d1,-(a7)                ; across it: the part above first,
+                move.w  d6,d1
+                bsr.b   .part
+                move.l  (a7)+,d1
+                sub.w   d6,d1                   ; then the rest from the top line
+                lsl.w   #2,d6                   ; the graphics on past the first part:
+                move.w  d2,d3                   ;  its lines x 4 plane-rows x a plane-row
+                add.w   d3,d3                   ;  of the graphics (the blit's width x 2
+                add.w   d5,d3                   ;  + the graphics modulo)
+                mulu.w  d3,d6
+                adda.l  d6,a2
+                adda.l  d6,a3
+                moveq   #0,d3
+.one:           bsr.b   .part
+.none:          movem.l (a7)+,d5-d7/a4-a5
+                rts
+; one blit: d3 = buffer line, d1 = lines, d0 = byte in the line, d2 = width,
+; d4 = shift, d5/d7 = modulos, a2/a3 = graphics/mask.  Keeps all but d3.
+.part:          movem.l d0-d2/d4,-(a7)
+                mulu.w  #PF_LINE,d3
+                ext.l   d0
+                add.l   d0,d3                   ; d3 = the offset in the buffer
+                lsl.w   #8,d1
+                or.w    d2,d1                   ; BLTSIZE
+                move.l  d3,d0
+                add.l   B_BASE(a5),d0
+.wait:          btst.b  #$6,$2(a6)
+                bne.b   .wait
+                move.w  d5,$62(a6)
+                move.w  d5,$64(a6)
+                move.w  d7,$60(a6)
+                move.w  d7,$66(a6)
+                move.w  d4,$42(a6)
+                or.w    #$FCA,d4
+                move.w  d4,$40(a6)
+                move.l  a3,$50(a6)
+                move.l  a2,$4C(a6)
+                move.l  d0,$48(a6)
+                move.l  d0,$54(a6)
+                move.w  d1,$58(a6)
+                swap    d1
+                move.w  d7,d1                   ; size << 16 | modulo
+                move.l  d7,-(a7)
+                move.l  d3,d7
+                bsr.w   AddRect
+                move.l  (a7)+,d7
+                movem.l (a7)+,d0-d2/d4
+                rts
+
+;==============================================================================
+                even
+SubList:        ds.w    32              ; the copper's detour (BuildSubList), in chip memory
+Buf0:           dc.l    BASE0,0,0,LIST0
+Buf1:           dc.l    BASE1,0,0,LIST1
+ShadowCol:      dc.w    0               ; the first column SHADOW was last for
+FirstSlot:      dc.w    0               ; the first row's slot
+CopperBack:     dc.l    0               ; the copper list just past the jump to SubList
+CurBufPtr:      dc.l    Buf0
+OtherBufPtr:    dc.l    Buf1
+DispEnd:
+                ifgt    DispEnd-DISP_LIMIT
+                fail    "the scroller is over its space (DISP_LIMIT)"
+                endc

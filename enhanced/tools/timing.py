@@ -45,14 +45,26 @@ class Machine:
         mem.w_block(0xA4, open(os.path.join(BUILD, 'game_low.bin'), 'rb').read())
         mem.w_block(0x6000, open(os.path.join(FILES, 'game_main_06000.bin'), 'rb').read())
         mem.w_block(RES_ORG, open(os.path.join(BUILD, 'resident.bin'), 'rb').read())
+        mem.w_block(0x7F600, open(os.path.join(BUILD, 'display.bin'), 'rb').read())
         mem.w_block(LEVEL_A, open(os.path.join(BUILD, 'level%d.bin' % n), 'rb').read())
         for k in range(16):
             mem.w32(0x48BBA + 4 * k, k * 0xD0)
         for k in range(272):
             mem.w32(0x48C62 + 4 * k, k * 0xD0)
         g = self.g
+        # the disk: LoadTracksCached (d0 = file, d2 = where) copies the built file in
+        self.loads = []
+        def load(op, pc):
+            fid = self.cpu.r_reg(m68.Register.D0) & 0xFFFF
+            dest = self.cpu.r_reg(m68.Register.D2)
+            data = self.file(fid)
+            if data is not None:
+                self.mem.w_block(dest, data)
+            self.loads.append((fid, dest))
+            self.cpu.w_reg(m68.Register.D0, 0)
+            return None
         lt = g['LoadTracksCached']
-        mem.w16(lt, 0x7000); mem.w16(lt + 2, 0x4E75)
+        mem.w16(lt, 0xA000 | mc.traps.alloc(load)); mem.w16(lt + 2, 0x4E75)
         mem.w8(g['CheatFlags'], cheat)
         # as Init leaves things, then NewGame (the title skipped) with the menu's start stage
         mem.w32(g['DrawBuffer'], 0x2D1BA)
@@ -101,11 +113,20 @@ class Machine:
         self.sample = False
         # the routines, for the profile
         names = {}
-        for k, a in list(g.items()) + list(self.l.items()):
-            if not k.startswith('.') and a < 0x80000:
+        disp = syms('display.bin.lst')
+        for k, a in list(disp.items()) + list(g.items()) + list(self.l.items()):
+            if not k.startswith('.') and a < 0x80000 and not k.startswith(('MJ_', 'DJ_', 'DISP_', 'MENU_')):
                 names.setdefault(a, k)
         self.sym_addr = sorted(names)
         self.sym_name = [names[a] for a in self.sym_addr]
+
+    def file(self, fid):
+        """a file as LoadTracksCached leaves it in memory (the ones a game loads)"""
+        if 6 <= fid <= 13:
+            return open(os.path.join(BUILD, 'level%d.bin' % (fid - 5)), 'rb').read()
+        return {4: lambda: open(os.path.join(FILES, 'shared_4a300.bin'), 'rb').read(),
+                15: lambda: open(os.path.join(BUILD, 'menu.bin'), 'rb').read(),
+                16: lambda: open(os.path.join(BUILD, 'display.bin'), 'rb').read()}.get(fid, lambda: None)()
 
     def name(self, a):
         i = bisect.bisect_right(self.sym_addr, a) - 1
