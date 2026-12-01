@@ -45,6 +45,8 @@ MJ_SHIPHIT      equ     RES_ORG+18      ; the three ship deaths: invincibility
 MJ_WEAPONS      equ     RES_ORG+24      ; ResetShipWeapons (jmp): full weapons
 MJ_SCORE        equ     RES_ORG+30      ; St_HighScore: no table entry after cheating
 MJ_LOADTITLE    equ     RES_ORG+36      ; LoadShared (jmp): the title file and the menu
+MJ_DRAWOBJ      equ     RES_ORG+42      ; ObjAnimDraw (jmp): the object's blit, clipped
+MJ_BLITBOB      equ     RES_ORG+48      ; BlitBob (jmp): clipped
 
 ; CheatFlags (in the engine, cheats.s): one bit per cheat
 CHEATB_SKIP     equ     0               ; N skips the stage

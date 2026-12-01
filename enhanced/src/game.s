@@ -1558,8 +1558,9 @@ ObjAnimDraw:
                 add.l   $C(a1),d1
                 move.l  d1,$E(a0)
 .011d8:
-                move.w  $A(a0),d0
-                add.w   (FineScrollX).l,d0
+                jmp     (MJ_DRAWOBJ).l              ; (enhanced: move.w $A(a0),d0 / add.w
+                nop                                 ;  FineScrollX,d0 and the rest: clipped)
+                nop
                 bmi.b   .0124c
                 cmp.w   #$170,d0
                 bhi.b   .0124c
@@ -2336,7 +2337,8 @@ UpdateShots:
 
 ; BlitBob: cookie-cut blit, d0,d3 = x,y  a1 = gfx  a2 = mask  d1 = size
 BlitBob:
-                add.w   (FineScrollX).l,d0
+                jmp     (MJ_BLITBOB).l              ; (enhanced: add.w FineScrollX,d0 and the
+                                                    ;  rest: clipped)
                 add.w   (FineScrollY).l,d3
                 bsr.w   BlitShift
                 lsl.w   #$2,d3

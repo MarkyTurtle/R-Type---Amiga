@@ -27,6 +27,8 @@
                 jmp     (CheatWeapons).l
                 jmp     (CheatScore).l
                 jmp     (LoadTitle).l
+                jmp     (DrawObjClip).l
+                jmp     (BlitBobClip).l
 
 RES_IN_FIRE     equ     4               ; (menu.s: IN_FIRE)
 
@@ -157,6 +159,8 @@ StartStage:     dc.b    0               ; 0-7
 Weapons:        dc.b    0               ; 0 off, 1-3 = LaserType + 1
 CheatUsed:      dc.b    0               ; this game had a cheat on
                 even
+
+                include "display.s"             ; the clipped BOB blits
 ResEnd:
                 ifgt    ResEnd-RES_LIMIT
                 fail    "the resident part is over its space (RES_LIMIT)"

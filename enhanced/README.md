@@ -13,6 +13,7 @@ python3 -I enhanced/tools/build.py       # -> enhanced/build/rtype.adf
 python3 -I enhanced/tools/test_disk.py   # the disk code in a 68000 emulator against that disk
 python3 -I enhanced/tools/test_menu.py   # the title menu and the cheats in the emulator
 python3 -I enhanced/tools/level_run.py   # every level against the original, frame by frame
+python3 -I enhanced/tools/screen_compare.py  # the screen against the original drawing code's
 python3 -I enhanced/tools/timing.py      # each level's frame time, in 68000 cycles
 ```
 
@@ -147,6 +148,27 @@ block's address, bit 30 and all. A 68000 has 24 address lines and ignores the to
 68020 (the A1200's) has 32, so the address was `$4004AED6` and the Bydo core's opening went
 wrong as soon as it started. The enhanced build clears the bit as it tests it (`bclr` in
 place of `btst`, the same size): `level8.s` under `ENHANCED`, which `tools/build.py` defines.
+
+## Clipped BOBs
+
+The original draws every moving thing (objects, shots, bullets, the beam, the lasers) with no
+clipping: its screen buffers have a 48-pixel margin either side and 32 lines above and below.
+`src/display.s` (in the resident file) replaces the two drawing routines, `ObjAnimDraw`'s blit
+and `BlitBob`, with ones that clip each blit to what is on the screen, plus the one word either
+side that the blitter's shift needs. It's the first step to smaller buffers and the corkscrew
+scroller (`../original/docs/TODO.md`).
+
+Clipping also fixes an original bug. An object partly above the top of the buffer, or below its
+bottom, took its line from past the end of the line table, so it was drawn somewhere else in
+memory: through the `$6000` graphics block on a 512K machine (the address wraps at `$80000`),
+and over whatever is above 512K on a bigger one, which in the enhanced version can be the file
+cache. Stage 1 does it 16 times in its first 2500 frames, stage 4 4 times, stage 7 16 times. Such an
+object now shows the part of it that's on the screen.
+
+`tools/screen_compare.py` runs each level twice, with the original drawing code put back and
+with the new, and compares what is on the screen after every frame. In the run with the original
+code the line comes from y itself and the writes outside the buffer are left out, as if the
+buffer had no edges. All 8 levels are the same for 2500 frames. CI runs 1000 frames of stage 1.
 
 ## The levels against the original
 

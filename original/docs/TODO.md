@@ -178,6 +178,16 @@ The enhanced version doesn't need to keep the original memory layout, so the dis
 - Without the full redraw (one new column of 13 tiles a frame, about 6K), plus erasing the BOBs from a pristine buffer (roughly what drawing them costs, so about another 20-40K), the average frame comes to roughly 60-110K: inside one PAL frame. The busiest scenes (level 7's 345K) still won't be.
 - Not modelled: the display's own DMA taking memory cycles from the blitter, so real times are somewhat longer.
 
+**The design** (Dec 2026):
+- *Geometry.* The display fetches 20 words a plane line and shows 304 pixels of them (DIW `$2C91`-`$FCC1`, BPLCON1 for the fine scroll), 192 lines. A buffer: 208 lines (13 tile rows) of 4 planes x 21 words (the 20 fetched and one more, never shown): 168 bytes a line, 34,944 bytes. Three of them (two shown in turn, one pristine with only the tiles) are 104.8K, against the 113.1K of today's two.
+- *Corkscrew.* The bitplane pointers move on 2 bytes for every 16 pixels scrolled. In an interleaved buffer each plane's line is a 'row' of the corkscrew: the word that scrolls off the left of one plane-row becomes the hidden 21st word of the one before. Map column c, plane-row R, is always at buffer + 2c + 42R, so the same column is at the same offset in all three buffers. The buffers grow by 2 bytes a column scrolled: 2 x (columns in the level) at the end of each, about 0.5K at most.
+- *New columns.* When the scroll reaches a new column it is drawn into the pristine buffer, and each shown buffer copies it from there when that buffer is next drawn (each shown buffer catches up to the pristine one on its own, so one hidden word is enough even with the two a frame apart). 13 A->D blits of one word for a column, instead of 260.
+- *BOBs.* Each frame a shown buffer first gets back, from the pristine buffer, the rectangles its BOBs covered two frames ago (a list per buffer), then its new columns, then this frame's BOBs, clipped (`display.s`).
+- *Clipping.* Lines: to the 192 shown. Words: to the 20 fetched plus one either side, the hidden words: a BOB clipped on the left starts one word early (the shift needs it), one clipped on the right ends on its masked last word. Done first in today's layout (with today's margins as the hidden words), checked against the original pixel for pixel by `enhanced/tools/screen_compare.py`.
+- *Vertical scroll (level 3).* The 13 rows wrap with a copper split (the bitplane pointers back to the top of the buffer at the right line), rows drawn as columns are; a BOB across the split is two blits.
+- *Map changes* (tile animations, destroyed blocks, `PatchMap`): the tile drawn into the pristine buffer and both shown ones.
+- *Room for the code:* the 8.3K the buffers free.
+
 - [ ] **Double-buffered corkscrew scroll with a pristine buffer** (as in GnG and NZS):
   - Keep a pristine background buffer and two display buffers that scroll by moving the bitplane pointers. Each frame draws only the newly exposed column of tiles (or part of it), into all three buffers.
   - Erase BOBs by copying their rectangles back from the pristine buffer. This replaces the full-screen tile redraw.

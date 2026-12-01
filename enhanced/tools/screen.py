@@ -113,6 +113,8 @@ class Title:
         if addr == CUSTOM + 0x58:
             self.blit(value & 0xFFFF)
 
+    d_ok = None         # (a test of each blitter write: (address, bytes) -> write it?)
+
     def blit(self, size):
         c16 = lambda r: self.r16(CUSTOM + r)
         con0, con1 = c16(0x40), c16(0x42)
@@ -125,6 +127,8 @@ class Title:
                for k, r in (('c', 0x60), ('b', 0x62), ('a', 0x64), ('d', 0x66))}
         adat, bdat, cdat = c16(0x74), c16(0x72), c16(0x70)
         step = -2 if desc else 2
+        if not desc:
+            return self._blit_rows(h, w, use, ash, bsh, mt, fwm, lwm, ptr, mod, adat, bdat, cdat)
         olda = oldb = 0
         for y in range(h):
             for x in range(w):
@@ -140,11 +144,49 @@ class Title:
                     sa = (((olda << 16) | a) >> ash) & 0xFFFF
                     sb = (((oldb << 16) | b) >> bsh) & 0xFFFF
                 olda, oldb = a, b
-                if use & 1: self.w16(ptr['d'], minterm(mt, sa, sb, c))
+                if use & 1 and (self.d_ok is None or self.d_ok(ptr['d'], 2)):
+                    self.w16(ptr['d'], minterm(mt, sa, sb, c))
                 for k, bit in (('a', 8), ('b', 4), ('c', 2), ('d', 1)):
                     if use & bit: ptr[k] += step
             for k, bit in (('a', 8), ('b', 4), ('c', 2), ('d', 1)):
                 if use & bit: ptr[k] += -mod[k] if desc else mod[k]
+
+    def _blit_rows(self, h, w, use, ash, bsh, mt, fwm, lwm, ptr, mod, adat, bdat, cdat):
+        """an ascending blit a row at a time: each row's words as one big integer"""
+        u, nb = self.u, 2 * w
+        full = (1 << (16 * w)) - 1
+        # FWM on the first word, LWM on the last (both on a one-word row)
+        amask = full
+        amask &= ~(0xFFFF << (16 * (w - 1))) | (fwm << (16 * (w - 1)))
+        amask &= ~0xFFFF | lwm
+        rep = lambda v: int(''.join(['%04x' % v] * w), 16)
+        aconst, bconst, cconst = rep(adat), rep(bdat), rep(cdat)
+        olda = oldb = 0
+        terms = [(i & 4, i & 2, i & 1) for i in range(8) if mt >> i & 1]
+        for y in range(h):
+            if use & 8:
+                a = int.from_bytes(u.mem_read(ptr['a'], nb), 'big'); ptr['a'] += nb + mod['a']
+            else:
+                a = aconst
+            a &= amask
+            if use & 4:
+                b = int.from_bytes(u.mem_read(ptr['b'], nb), 'big'); ptr['b'] += nb + mod['b']
+            else:
+                b = bconst
+            if use & 2:
+                c = int.from_bytes(u.mem_read(ptr['c'], nb), 'big'); ptr['c'] += nb + mod['c']
+            else:
+                c = cconst
+            sa = ((olda << (16 * w)) | a) >> ash & full
+            sb = ((oldb << (16 * w)) | b) >> bsh & full
+            olda, oldb = a & 0xFFFF, b & 0xFFFF
+            if use & 1:
+                d = 0
+                for ta, tb, tc in terms:
+                    d |= (sa if ta else ~sa) & (sb if tb else ~sb) & (c if tc else ~c)
+                if self.d_ok is None or self.d_ok(ptr['d'], nb):
+                    u.mem_write(ptr['d'], (d & full).to_bytes(nb, 'big'))
+                ptr['d'] += nb + mod['d']
 
     def _ret(self, uc, addr, size, ud):
         self.started = True
