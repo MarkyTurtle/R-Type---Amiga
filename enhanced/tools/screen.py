@@ -21,6 +21,7 @@ BUILD = os.path.join(ENH, 'build')
 FILES = os.path.join(os.path.dirname(ENH), 'original', 'files')
 CUSTOM, CIAA_PRA = 0xDFF000, 0xBFE001
 SCREEN_A, SCREEN_B, LINE = 0x2D1BA, 0x3AEBA, 0xD0
+STACK_TOP = 0xF00000    # the emulator's calls' stack: the files reach the top of chip memory
 RET = 0x400                     # a 'stop' for TitleSequence and called routines to return to
 
 
@@ -49,6 +50,7 @@ class Title:
         u = self.u = Uc(UC_ARCH_M68K, UC_MODE_BIG_ENDIAN)
         u.ctl_set_cpu_model(UC_CPU_M68K_M68000)
         u.mem_map(0, 0x80000); u.mem_map(0xBFD000, 0x2000); u.mem_map(0xDFF000, 0x1000)
+        u.mem_map(STACK_TOP - 0x1000, 0x2000)   # (the emulator's own stack, outside chip memory)
         self.g = syms('game_low.bin.lst')
         u.mem_write(0xA4, open(os.path.join(BUILD, 'game_low.bin'), 'rb').read())
         u.mem_write(0x6000, open(os.path.join(FILES, 'game_main_06000.bin'), 'rb').read())
@@ -197,7 +199,7 @@ class Title:
     def _sound(self, uc, addr, size, ud):
         self.sounds.append(uc.reg_read(UC_M68K_REG_D0) & 0xFFFF)
 
-    def call(self, addr, regs=(), sp=0x7FFF8):
+    def call(self, addr, regs=(), sp=STACK_TOP):
         """Run a routine (to its rts) outside the frame loop -> its d0 and SR"""
         ctx = self.u.context_save()
         sp -= 4
@@ -230,7 +232,7 @@ class Title:
     def _flip(self, uc):
         self.shown = self.r32(self.g['DrawBuffer'])
         ctx = uc.context_save()
-        sp = 0x7FFF8 - 4
+        sp = STACK_TOP - 4
         self.w32(sp, RET + 4)
         self.w16(RET + 4, 0x4E72); self.w16(RET + 6, 0x2700)
         uc.reg_write(UC_M68K_REG_A7, sp)

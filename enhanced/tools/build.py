@@ -187,6 +187,9 @@ def read_ofs(adf, offset, length):
     return b''.join(run[k * 512 + 24:k * 512 + 512] for k in range(n))[:length]
 
 
+RASTER = '--raster' in sys.argv     # rtype_raster.adf: the background colour shows the CPU's work
+
+
 def main():
     os.makedirs(BUILD, exist_ok=True)
     fid = equates(os.path.join(SRC, 'files.i'))
@@ -218,7 +221,8 @@ def main():
     resident, _ = assemble(os.path.join(SRC, 'resident.s'), os.path.join(BUILD, 'resident.bin'))
     symfile(['game_low.bin.lst', 'resident.bin.lst'])
     menu, _ = assemble(os.path.join(SRC, 'menu.s'), os.path.join(BUILD, 'menu.bin'))
-    display, _ = assemble(os.path.join(SRC, 'scroller.s'), os.path.join(BUILD, 'display.bin'))
+    display, _ = assemble(os.path.join(SRC, 'scroller.s'), os.path.join(BUILD, 'display.bin'),
+                          ['-DRASTER=1'] if RASTER else [])
     rd = lambda n: open(os.path.join(FILES, n), 'rb').read()
     picture = rd('boot_6efa0.bin')[:0xA3C0]                         # title picture + font
     pic_packed, _ = pack(picture, 'picture')
@@ -319,7 +323,7 @@ def main():
         sys.exit("the boot file's blocks start at $%X, below the original's boot read" % (BOOT_END - 512 * n))
     bootblock, _ = assemble(os.path.join(SRC, 'boot.s'), os.path.join(BUILD, 'bootblock.bin'))
     adf = disk.image(bootblock)
-    out = os.path.join(BUILD, 'rtype.adf')
+    out = os.path.join(BUILD, 'rtype_raster.adf' if RASTER else 'rtype.adf')
     open(out, 'wb').write(adf)
     open(os.path.join(BUILD, 'boot.bin'), 'wb').write(bytes(boot))
 

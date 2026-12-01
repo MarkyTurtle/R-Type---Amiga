@@ -96,3 +96,13 @@ jobs:
           name: R-Type-enhanced-adf
           path: enhanced/build/rtype.adf
           if-no-files-found: error
+
+      - name: Build the raster-time disk (the background colour shows the CPU's work)
+        run: python3 enhanced/tools/build.py --raster
+
+      - name: Upload the raster-time disk
+        uses: actions/upload-artifact@v4
+        with:
+          name: R-Type-enhanced-raster-adf
+          path: enhanced/build/rtype_raster.adf
+          if-no-files-found: error

@@ -39,6 +39,22 @@
                 include "files.i"
                 include "game_syms.i"
 
+; RASTER (build.py --raster, rtype_raster.adf): the background colour shows
+; what the CPU is doing - red the game's logic, yellow the map scan and its
+; tiles, green the half-way picture, blue the game frame's own, black waiting
+; (the copper's COLOR00 write is turned off meanwhile, so the colours run on
+; past the top of the frame)
+RASTER_LOGIC    equ     $0C00
+RASTER_SCAN     equ     $0CC0
+RASTER_MID      equ     $00C0
+RASTER_NOW      equ     $000F
+RASTER_WAIT     equ     $0000
+raster          macro
+                ifd     RASTER
+                move.w  #\1,(CUSTOM+$180).l
+                endc
+                endm
+
                 org     DISP_ORG
 
 ; the jump table (DJ_* in files.i)
@@ -86,9 +102,29 @@ D_SIZE          equ     28
 MAXDRAW         equ     100
 MID_LIST        equ     DRAW_LISTS+2*MAXDRAW*D_SIZE ; the half-way positions
 SubList         equ     MID_LIST+4*MAXDRAW      ; the copper's detour (BuildSubList), 32 words
-                ifgt    SubList+64-$7F400
-                fail    "the draw lists are over the MFM buffer's place"
-                endc
+; the scroller's variables (DispEnter sets them all up)
+VARS            equ     SubList+64
+Buf0            equ     VARS                    ; the two shown buffers (B_*)
+Buf1            equ     VARS+B_SIZE
+CurBufPtr       equ     VARS+2*B_SIZE           ; the buffer being drawn
+DrawNow         equ     CurBufPtr+4             ; this game frame's draw list
+DrawPrev        equ     DrawNow+4               ;  and the last one's
+CopperBack      equ     DrawPrev+4              ; the copper list just past the jump to SubList
+ShadowCol       equ     CopperBack+4            ; the first column SHADOW was last for
+FirstSlot       equ     ShadowCol+2             ; the first row's slot
+CurS            equ     FirstSlot+2             ; this game frame's scroll bytes
+CurV            equ     CurS+2                  ;  and the screen's top line in the buffers
+RenderLines     equ     CurV+2                  ; how many raster lines the last picture took
+HiddenLeft      equ     RenderLines+2           ; the hidden column's tiles still to draw now
+CoperCount      equ     HiddenLeft+2            ; copper interrupts (frames)
+CoperAtFlip     equ     CoperCount+2            ;  at the last flip
+DrawCount       equ     CoperAtFlip+2           ; this game frame's draws
+DrawPrevCount   equ     DrawCount+2             ;  the last one's
+TickPending     equ     DrawPrevCount+2         ; a game frame to draw (byte)
+MidOnScreen     equ     TickPending+1           ; the half-way picture is next on the screen
+VARS_END        equ     MidOnScreen+1
+
+HIDDEN_TILES    equ     2               ; the hidden column's tiles drawn a game frame (13 in 7)
 
 VIEW_TOP        equ     32              ; the original's buffer: line of the view's top
 VIEW_LEFT       equ     48              ; and its x
@@ -125,10 +161,17 @@ DispEnter:
                 adda.l  #STRIDE,a0
                 dbra    d1,.clear
                 move.w  #$7FFF,(ShadowCol).l    ; (the first frame: all unknown)
-                lea.l   (Buf0).l,a0
-                bsr.b   .init
-                lea.l   (Buf1).l,a0
-                bsr.b   .init
+                lea.l   (VARS).l,a0             ; the variables: all 0, then
+                moveq   #(VARS_END-VARS)/2,d0
+.v:             clr.w   (a0)+
+                dbra    d0,.v
+                move.l  #BASE0,(Buf0+B_BASE).l
+                move.l  #LIST0,(Buf0+B_LIST).l
+                move.l  #BASE1,(Buf1+B_BASE).l
+                move.l  #LIST1,(Buf1+B_LIST).l
+                move.l  #Buf0,(CurBufPtr).l
+                move.l  #DRAW_LISTS,(DrawNow).l
+                move.l  #DRAW_LISTS+MAXDRAW*D_SIZE,(DrawPrev).l
                 move.l  #BASE0,(DrawBuffer).l
                 bsr.w   FindWaitEC              ; the copper list's wait for line $EC:
                 lea.l   4(a0),a1
@@ -143,22 +186,28 @@ DispEnter:
                 move.w  #PF_LINE-40,(a1)
 .w:             btst.b  #$6,$2(a6)
                 bne.b   .w
-                clr.w   (DrawCount).l
-                clr.w   (DrawPrevCount).l
-                clr.b   (TickPending).l
                 st.b    (Flip50Hz).l            ; the display flips every frame
+                ifd     RASTER
+                lea.l   (CopperList).l,a0       ; (the copper's COLOR00 write: a no-op)
+.c0:            cmp.w   #$0180,(a0)+
+                bne.b   .c0
+                move.w  #$01FE,-2(a0)
+                endc
                 st.b    (DispMode).l            ; ready: the hooks come here now
                 movem.l (a7)+,d0-d7/a0-a6
-                rts
-.init:          clr.l   B_S(a0)
-                clr.w   B_N(a0)
-                clr.b   B_ALL(a0)
                 rts
 
 ; DispLeave: from any other ClearPlayfield: the original's layout again.
 DispLeave:
                 movem.l d0/a0-a1,-(a7)
                 clr.b   (Flip50Hz).l
+                ifd     RASTER
+                lea.l   (CopperList).l,a0       ; (the copper's COLOR00 write back)
+.c0:            cmp.w   #$01FE,(a0)+
+                bne.b   .c0
+                move.w  #$0180,-2(a0)
+                move.w  #0,(CUSTOM+$180).l
+                endc
                 bsr.w   FindWaitEC
                 move.l  #$EC01FFFE,(a0)
                 bsr.w   FindModulos
@@ -266,6 +315,14 @@ CurBuf:
 ; interrupt): the buffer just drawn is shown, the other one is drawn next.
 ;==============================================================================
 DispSetBitplanes:
+                ifd     RASTER                  ; (the game frame's own picture shown: the
+                tst.b   (TickPending).l         ;  main loop starts the next game frame -
+                bne.b   .nr                     ;  unless this was the half-way one)
+                tst.b   (MidOnScreen).l
+                bne.b   .nr
+                move.w  #RASTER_LOGIC,(CUSTOM+$180).l
+.nr:
+                endc
                 move.w  (CoperCount).l,(CoperAtFlip).l
                 move.w  (ScrollBplcon1).l,(CopBplcon1).l
                 eori.b  #$FF,(BufferToggle).l
@@ -289,6 +346,7 @@ DispSetBitplanes:
 ; buffer brought up to date: steps 1 and 2 above.
 ;==============================================================================
 DispDrawMap:
+                raster  RASTER_SCAN
                 moveq   #0,d0
                 move.w  (ScrollX).l,d0
                 move.w  d0,d1
@@ -336,6 +394,7 @@ DispDrawMap:
                 move.l  #$09F00000,$40(a6)
                 clr.w   $64(a6)                 ; AMOD
                 move.w  #PR_BYTES-2,$66(a6)     ; DMOD
+                move.w  #HIDDEN_TILES,(HiddenLeft).l
                 moveq   #PF_ROWS-1,d3
 .row:           move.w  d4,d7                   ; a1 = the row's first tile in the
                 mulu.w  #16*PF_LINE,d7          ;  pristine buffer, a4 = its SHADOW
@@ -355,8 +414,11 @@ DispDrawMap:
                 dbra    d2,.col
                 move.w  (a0)+,d1                ; the hidden 21st column: no animation
                 and.w   #$FFF,d1                ;  (when it is shown it is one of the
-                cmp.w   (a4)+,d1                ;  20)
-                beq.b   .same2
+                cmp.w   (a4)+,d1                ;  20), and only HIDDEN_TILES of its tiles
+                beq.b   .same2                  ;  a game frame: it is 16 game frames
+                tst.w   (HiddenLeft).l          ;  before it is shown (what is left then
+                beq.b   .same2                  ;  is drawn as any shown tile is)
+                subq.w  #1,(HiddenLeft).l
                 move.w  d1,-2(a4)
                 bsr.w   DrawTile
 .same2:         adda.l  a2,a0
@@ -365,6 +427,7 @@ DispDrawMap:
                 bne.b   .nw
                 moveq   #0,d4
 .nw:            dbra    d3,.row
+                raster  RASTER_LOGIC
                 rts
 .diff:          btst    #$E,d1
                 beq.b   .draw
@@ -384,10 +447,10 @@ DispDrawMap:
                 movem.l (a7)+,d0/d2-d7/a1-a5
                 and.w   #$FFF,d1
                 cmp.w   -2(a4),d1
-                beq.b   .same
+                beq.w   .same
 .draw:          move.w  d1,-2(a4)
                 bsr.w   DrawTile
-                bra.b   .same
+                bra.w   .same
 
 ; ShadowFollow: d0 = 2 x the first column.  SHADOW's slots are the screen's
 ; columns, and the buffer's rows (map row mod 13, which a vertical scroll
@@ -675,16 +738,22 @@ DispFrameDone:
                 bra.b   .now                    ;  not shown before the frame after (25 Hz)
 .mid:
                 moveq   #1,d7
+                raster  RASTER_MID
                 bsr.w   Render                  ; half way
+                raster  RASTER_WAIT
                 move.w  (CoperCount).l,d0       ; drawn in time for its frame?
                 cmp.w   (CoperAtFlip).l,d0
                 bne.b   .late                   ; no: this game frame's picture over it
+                st.b    (MidOnScreen).l
                 st.b    (FrameReady).l
                 bsr.w   MidShown                ; until it is shown
+                clr.b   (MidOnScreen).l
                 bra.w   .now
 .late:
 .now:           moveq   #0,d7
+                raster  RASTER_NOW
                 bsr.w   Render                  ; this game frame's
+                raster  RASTER_WAIT
                 move.l  (DrawNow).l,d0          ; its list is the last one now
                 move.l  (DrawPrev).l,(DrawNow).l
                 move.l  d0,(DrawPrev).l
@@ -739,8 +808,8 @@ Render1:
                 subq.w  #1,d4
                 bmi.b   .go
                 moveq   #0,d3                   ; d3 = where to search from (index)
-.e:             move.w  D_X(a3),d0
-                move.w  D_Y(a3),d1
+.e:             move.w  #$8000,d0               ; (not found: new since the last game
+                move.w  D_Y(a3),d1              ;  frame, it isn't in this picture)
                 move.w  d5,d2                   ; d2 = entries left to try
                 subq.w  #1,d2
                 bmi.b   .put
@@ -765,7 +834,8 @@ Render1:
                 move.w  D_ORD(a4),a5
                 cmpa.w  D_ORD(a3),a5
                 bne.b   .no
-                add.w   D_X(a4),d0              ; found: half way
+                move.w  D_X(a3),d0              ; found: half way
+                add.w   D_X(a4),d0
                 asr.w   #1,d0
                 add.w   D_Y(a4),d1
                 asr.w   #1,d1
@@ -793,6 +863,8 @@ RenderMid:      bsr.w   Bring
                 beq.b   .at
                 move.w  (a2)+,d0
                 move.w  (a2)+,d3
+                cmp.w   #$8000,d0               ; (new: not in the half-way picture)
+                beq.b   .skip
 .at:            sub.w   (ScrollX).l,d0          ; from the level to the buffer
                 add.w   (FineScrollX).l,d0
                 sub.w   (ScrollY).l,d3
@@ -803,7 +875,7 @@ RenderMid:      bsr.w   Bring
                 movea.l D_MASK(a0),a3
                 bsr.w   ClipDraw
                 movem.l (a7)+,d6/a0/a2
-                lea.l   D_SIZE(a0),a0
+.skip:          lea.l   D_SIZE(a0),a0
                 dbra    d6,.d
 .r:             rts
 
@@ -856,27 +928,10 @@ Bring:
                 movem.l (a7)+,d6/a0/a2
                 rts
 
-Buf0:           dc.l    BASE0,0,0,LIST0
-Buf1:           dc.l    BASE1,0,0,LIST1
-ShadowCol:      dc.w    0               ; the first column SHADOW was last for
-FirstSlot:      dc.w    0               ; the first row's slot
-CopperBack:     dc.l    0               ; the copper list just past the jump to SubList
-CurS:           dc.w    0               ; this game frame's scroll bytes
-CurV:           dc.w    0               ;  and the screen's top line in the buffers
-TickPending:    dc.b    0               ; a game frame to draw
-                even
-RenderLines:    dc.w    0               ; how many raster lines the last picture took
-                even
-CoperCount:     dc.w    0               ; copper interrupts (frames)
-CoperAtFlip:    dc.w    0               ;  at the last flip
-DrawCount:      dc.w    0               ; this game frame's draws
-DrawPrevCount:  dc.w    0               ;  the last one's
-DrawNow:        dc.l    DRAW_LISTS
-DrawPrev:       dc.l    DRAW_LISTS+MAXDRAW*D_SIZE
-
-CurBufPtr:      dc.l    Buf0
-OtherBufPtr:    dc.l    Buf1
 DispEnd:
+                ifgt    VARS_END-$7F400
+                fail    "the draw lists and variables are over the MFM buffer's place"
+                endc
                 ifgt    DispEnd-DISP_LIMIT
                 fail    "the scroller is over its space (DISP_LIMIT)"
                 endc

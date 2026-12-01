@@ -54,7 +54,7 @@ DrawObjClip:
                 beq.b   .g
                 movea.l a3,a2
 .g:             tst.b   (DispMode).l
-                beq.b   ClipBlit
+                beq.w   ClipBlit
                 move.l  #ObjAnimDraw,(DrawKey).l    ; (in play: to the scroller, which
                 move.l  a0,(DrawKey+4).l            ;  draws it later; the object is its
                 clr.l   (DrawKey+8).l               ;  key from frame to frame)
@@ -70,8 +70,14 @@ BlitBobClip:
                 tst.b   (DispMode).l
                 beq.b   .k
                 move.l  16(a7),(DrawKey).l      ; (in play: the key from frame to frame is
-                move.l  a0,(DrawKey+4).l        ;  the call, a0 and a3: each caller has the
-                move.l  a3,(DrawKey+8).l        ;  shot, bullet or laser in one of them)
+                move.l  a0,(DrawKey+4).l        ;  the call and the shot, beam or laser's
+                clr.l   (DrawKey+8).l           ;  slot, in a0 - or for an enemy bullet in
+                cmpi.l  #UpdateEnemyBullets,16(a7)  ;  a3 (and the others leave a3 as it
+                bcs.b   .k                      ;  happens to be: a laser segment's is the
+                cmpi.l  #DirectionTo,16(a7)     ;  segment before's bounce)
+                bcc.b   .k
+                clr.l   (DrawKey+4).l
+                move.l  a3,(DrawKey+8).l
 .k:             add.w   (FineScrollX).l,d0
                 add.w   (FineScrollY).l,d3
                 movea.l a2,a3                   ; mask

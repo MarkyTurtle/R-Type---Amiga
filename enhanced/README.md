@@ -232,6 +232,20 @@ display now gets a new picture every frame, as in NZS:
   is drawn over it. The game stays at 25 game frames a second either way.
 - The ship, Bits and Force are sprites, moved every VBL as before. In play the ship gets its
   update every VBL even when there's no flip.
+- A BOB that is new since the last game frame (a shot just fired, a laser's newest segment) isn't
+  in the in-between picture. It didn't exist half a game frame ago. The keys must name the thing
+  itself: each `BlitBob` caller has its slot in a0, except the enemy bullets (a3). The
+  reflecting laser's a3 is the bounce of the segment before, so with a3 in the key a segment
+  lost its match at every bounce and was drawn a step ahead of its neighbours, a double image.
+- A new column is the hidden 21st one, and it isn't shown for 16 game frames. So its 13 tiles are
+  drawn 2 a game frame (`HIDDEN_TILES`), instead of all at once every 16 game frames. If the scroll
+  gets there first (a jump), what's left is drawn as any shown tile is.
+
+**The raster-time disk.** `tools/build.py --raster` builds `build/rtype_raster.adf`, where in play
+the background colour shows what the CPU is doing: red the game's logic, yellow the map scan and
+its new tiles, green the in-between picture, blue the game frame's own picture, black waiting.
+The copper's COLOR00 write is turned off meanwhile, so a colour carries on past the top of the
+frame. CI attaches it as **R-Type-enhanced-raster-adf**.
 
 Measured (`tools/timing.py`, 2600 game frames of each stage): 25.0 game frames a second (24.9 on
 stages 3 and 4, where the original slows too), and a new picture in 85–90% of the PAL frames
