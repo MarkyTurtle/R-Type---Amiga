@@ -160,6 +160,24 @@ The enhanced version doesn't need to keep the original memory layout, so the dis
 
 **The big cost is elsewhere.** `DrawMap` redraws the whole 20 × 13 tile background, about 260 small A→D blits plus CPU set-up, into the back buffer every frame. That redraw is also how the BOBs get erased, and it's probably why the game is locked to 25 Hz.
 
+**Measured** (`enhanced/tools/timing.py`: each level on a cycle-counted 68000 with the PAL frame's interrupts and the blitter's time; the ship invincible, firing in bursts, 2600 frames from the start of each level). A PAL frame is 142,102 CPU cycles; a game frame (25 Hz) has two.
+
+| Level | Average game frame | Longest | Over 1 PAL frame | Over 2 |
+|---|---|---|---|---|
+| 1 | 176K (124%) | 258K | 94% | 0 |
+| 2 | 188K (132%) | 240K | 96% | 0 |
+| 3 | 175K (123%) | 286K | 98% | 1 |
+| 4 | 177K (124%) | 305K | 96% | 6 |
+| 5 | 191K (135%) | 242K | 99% | 0 |
+| 6 | 180K (127%) | 228K | 98% | 0 |
+| 7 | 186K (131%) | 345K | 99% | 56 |
+| 8 | 155K (109%) | 180K | 96% | 0 |
+
+- `DrawMap` is about 128K cycles of every game frame on every level: 73K of blitter time (with BLTPRI on, the CPU waits it out) and 55K of CPU setting up 260 blits. That's 90% of a PAL frame before anything else is drawn.
+- Everything else (objects, shots, bullets, the level code, the score) averages 27-63K a game frame (level 8 least, level 5 most), the interrupts 10K a PAL frame.
+- Without the full redraw (one new column of 13 tiles a frame, about 6K), plus erasing the BOBs from a pristine buffer (roughly what drawing them costs, so about another 20-40K), the average frame comes to roughly 60-110K: inside one PAL frame. The busiest scenes (level 7's 345K) still won't be.
+- Not modelled: the display's own DMA taking memory cycles from the blitter, so real times are somewhat longer.
+
 - [ ] **Double-buffered corkscrew scroll with a pristine buffer** (as in GnG and NZS):
   - Keep a pristine background buffer and two display buffers that scroll by moving the bitplane pointers. Each frame draws only the newly exposed column of tiles (or part of it), into all three buffers.
   - Erase BOBs by copying their rectangles back from the pristine buffer. This replaces the full-screen tile redraw.
