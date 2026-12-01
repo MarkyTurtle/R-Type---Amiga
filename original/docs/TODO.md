@@ -73,8 +73,8 @@ State on 27 Nov 2026. All 13 sources reassemble byte-identical (`tools/verify.py
 The `original/` sources stay byte-identical; changes go in a separate `enhanced/` tree.
 
 **Order (decided 27 Nov 2026):**
-1. **The AmigaDOS disk** (below): the 4489 byte loader, ZX0-packed files on an OFS disk, the patched load calls, high-score saving.
-2. [x] **A title menu** in the style of the GnG and NZS enhanced versions: `START GAME`, `OPTIONS` (the cheats, a sound test, `EXIT`; the input option comes with the CD32 pad). Branch `enhanced/menu`, `enhanced/src/menu.s` (the title menu, loaded with the title file to the top of memory) and `resident.s` (the cheats' hooks, loaded once to `$49D48`), as the engine has no room left; see `enhanced/README.md`.
+1. [x] **The AmigaDOS disk** (below): the 4489 byte loader, ZX0-packed files on an OFS disk, the patched load calls, high-score saving.
+2. [x] **A title menu** in the style of the GnG and NZS enhanced versions: `START GAME`, `OPTIONS` (the cheats, a sound test, `EXIT`; the input option comes with the CD32 pad). `enhanced/src/menu.s` (the title menu, loaded with the title file to the top of memory) and `resident.s` (the cheats' hooks, loaded once to `$49D48`), as the engine has no room left; see `enhanced/README.md`.
 5. **Level data:**
    - [x] Level B sources (`original/src/levels/levelN_b.s`, labelled `incbin` blocks), level A's pointers into B by label; A and B assemble together anywhere (`tools/check_levelab.py`). Together, B starts 3.9–9.1K lower than `$4D300`.
    - [ ] The music players disassembled (variants of `shared.s`'s player; they are PC-relative, so the `incbin` already moves).
@@ -88,15 +88,15 @@ The `original/` sources stay byte-identical; changes go in a separate `enhanced/
 3. [x] **The cheats**, on the options page: infinite lives, invincibility, start stage (1-8), full weapons (the Force at full strength, both Bits, the missiles, a chosen laser), the stage-skip key. A game with cheats gets no high-score place.
 4. **CD32 pad support** as the enhanced controller option. The original already reads button 2 (or Space) for the Force, as the arcade does, so the option adds the pad's extra buttons (read through the CD32 pad's serial protocol on port 2) for a third function, such as charging the beam or autofire.
 
-6. **Next (after the WinUAE tests of the menu and level branches): the corkscrew scroller and 50 Hz** (section "Display and drawing speed-ups" below). Memory: the two screens now take 2 × 55.3K with 96-pixel side margins and 32-line top and bottom margins for BOB clipping; with clipping in the blitter routine instead, three buffers of 336 × 208 (about 34K each, plus the corkscrew's run-on) fit in the same space. Decided (27 Nov 2026): level 3's vertical scroll wraps the buffers vertically with a **copper split** (no taller buffers, to save memory); **50 Hz by interpolation** as in NZS: the game logic stays at 25 Hz (it would run twice as fast at 50) and in-between frames are drawn.
+6. **In progress: the corkscrew scroller and 50 Hz** (section "Display and drawing speed-ups" below, with the frame times measured). Memory: the two screens now take 2 × 55.3K with 96-pixel side margins and 32-line top and bottom margins for BOB clipping; with clipping in the BOB routine instead, three smaller buffers (about 34-39K each, plus the corkscrew's run-on) fit in about the same space. Decided (27 Nov 2026): level 3's vertical scroll wraps the buffers vertically with a **copper split** (no taller buffers, to save memory); **50 Hz by interpolation** as in NZS: the game logic stays at 25 Hz (it would run twice as fast at 50) and in-between frames are drawn.
 
-Each feature on its own branch, tested in WinUAE, then merged (as in GnG).
+Each feature on its own branch, tested in WinUAE, then merged to `main` and the branch deleted (as in GnG). Merged so far: `enhanced/disk`, `enhanced/menu`, `levels/b-source`.
 
 ### A normal AmigaDOS disk
 
 Replace the custom-track loader with one that reads a standard AmigaDOS (11-sector, `$4489`) disk that has a proper file system, so the disk can be copied, browsed and checked with ordinary tools.
 
-- [x] **Loader** (branch `enhanced/disk`, `enhanced/src/disk.s`, `stage2.s`): the 4489 byte loader from [MarkyTurtle/infinitedreams](https://github.com/MarkyTurtle/infinitedreams) (`src-singledisk/demo-redux/4489Loader/`: disassembled, TOD-timed fork of [4489/4489_byteloader](https://github.com/4489/4489_byteloader)).
+- [x] **Loader** (`enhanced/src/disk.s`, `stage2.s`): the 4489 byte loader from [MarkyTurtle/infinitedreams](https://github.com/MarkyTurtle/infinitedreams) (`src-singledisk/demo-redux/4489Loader/`: disassembled, TOD-timed fork of [4489/4489_byteloader](https://github.com/4489/4489_byteloader)).
   - Interface: d0 = disk offset, d1 = length, d2 = drive, a0 = destination, a1 = MFM buffer. It returns d0 = 0 on success.
   - It needs `$1760` words of MFM buffer. The game's `TRACK_BUFFER` at `$7C400` has room (`$7C400`–`$7F2C0`); check nothing else uses that area while loading.
 - [x] **Compress the files with ZX0** (`enhanced/tools/build.py`; the files now take about 600K). The files don't fit on an 880K disk as they are. The custom tracks hold about 987K, which is why the original uses long tracks.

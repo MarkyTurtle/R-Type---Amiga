@@ -3,19 +3,24 @@
 The game on an ordinary **AmigaDOS disk**, in the old file system (OFS, `DOS\0`): the only kind Kickstart 1.3 boots and reads. The original's custom long tracks are replaced
 by files that Workbench can list, copy and check. They are read with the
 [4489_byteloader](https://github.com/MarkyTurtle/4489_byteloader) and packed with ZX0. The game
-itself is the original's, with a **title menu** and **cheats** (below). Next on the plan, in
-`../original/docs/TODO.md` section 7: CD32 pad support.
+itself is the original's, with a **title menu** and **cheats** (below), a file cache in any
+spare memory, and fixes so that it runs on a 68020 or later (the A1200). Next on the plan, in
+`../original/docs/TODO.md` section 7: a faster display (the corkscrew scroller and 50 Hz), then
+CD32 pad support.
 
 ```sh
 python3 -I enhanced/tools/build.py       # -> enhanced/build/rtype.adf
 python3 -I enhanced/tools/test_disk.py   # the disk code in a 68000 emulator against that disk
 python3 -I enhanced/tools/test_menu.py   # the title menu and the cheats in the emulator
+python3 -I enhanced/tools/level_run.py   # every level against the original, frame by frame
+python3 -I enhanced/tools/timing.py      # each level's frame time, in 68000 cycles
 ```
 
 You need vasm (`VASM`), [salvador](https://github.com/emmanuel-marty/salvador) (`SALVADOR`), and
-Python with `unicorn` (for the test) and optionally `amitools` (the build then reads every file
-back through the file system with `xdftool`). The GitHub Action builds the disk, runs the test
-and attaches `rtype.adf` to the run as **R-Type-enhanced-adf**.
+Python with `unicorn`, `capstone` and `numpy` (for the tests) and `amitools` (the build then reads
+every file back through the file system with `xdftool`; its `machine68k` is the cycle-counted
+68000 that `timing.py` uses). The GitHub Action builds the disk, runs the tests and attaches
+`rtype.adf` to the run as **R-Type-enhanced-adf**.
 
 ## The disk
 
@@ -267,12 +272,24 @@ checks the title's menu, the time-out, presses on the credits, typing cut short 
 item on the options page, each cheat's hook, and that nothing on the title writes over
 `resident.s`. (That check found the 41st object at `$49D0A`.) `--png DIR` saves the title and options screens.
 
+`tools/level_run.py` (above, *The levels against the original*) runs every level from the
+original files and from the enhanced ones side by side; CI runs 2500 frames of each.
+
+`tools/timing.py` runs the levels on a cycle-counted 68000 (Musashi) inside a PAL frame: the
+game's interrupts at the vertical blank and the copper line, each blit's time with BLTPRI holding
+the CPU off the bus. It prints how long the game frames take, how many would fit 50 Hz, and each
+GameFrame routine's share. The figures are in `../original/docs/TODO.md` (*Display and drawing
+speed-ups*): the full background redraw is 90% of a PAL frame on its own.
+
 ## Checked in WinUAE
 
-Boots from DF0 on Kickstart 1.3, all 8 stages load (using the stage skip), and the high scores
-save and load back.
+- Boots from DF0 on Kickstart 1.3; all 8 stages load (using the stage skip); the high scores
+  save and load back.
+- The title menu, every option and cheat; the whole game played through with invincibility.
+- The file cache: A500 with 512K + 512K slow RAM, A500 with 1MB chip and with 512K only
+  (Kickstart 1.2 and 1.3), and the A1200 (in chip memory above 512K).
+- The A1200 (68020): played through to the end, level 8's boss included.
 
 ## Still to check in WinUAE
 
-- A500 with 512K slow RAM (the file cache), and booting from DF1 with Kickstart 2.0+.
-- (A1200 tested: it runs; its cache, in chip memory above 512K, is new.)
+- Booting from DF1 with Kickstart 2.0+.

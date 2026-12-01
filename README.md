@@ -9,7 +9,7 @@ Reverse-engineering and annotated disassembly of the Amiga **R-Type** (Electric 
 | Folder | Contents |
 |---|---|
 | [`original/`](original/) | Byte-identical, annotated disassembly of the original disk, the extraction tools and documentation |
-| [`enhanced/`](enhanced/README.md) | The game on an ordinary AmigaDOS (OFS) disk, bootable on Kickstart 1.3: files read with the 4489_byteloader, ZX0-packed, high scores saved to a block of their own. Next: a title menu, cheats, CD32 pad |
+| [`enhanced/`](enhanced/README.md) | The game on an ordinary AmigaDOS (OFS) disk, bootable on Kickstart 1.3: files read with the 4489_byteloader, ZX0-packed, cached in spare memory, high scores saved to a block of their own. A title menu with cheats (infinite lives, invincibility, start stage, full weapons, stage skip, sound test). Runs on the A1200. Next: a faster display (corkscrew scroller, 50 Hz), CD32 pad |
 
 Documentation is in [`original/docs/`](original/docs/README.md):
 
@@ -42,7 +42,9 @@ Stage 1's full map and the R-9's tilt frames, rendered straight from the disk da
 - [x] Graphics extracted to PNG ([`original/gfx/`](original/gfx/)), sound effects and instrument samples to WAV ([`original/sfx/`](original/sfx/), [`original/music/`](original/music/))
 - [x] All the music rendered by running the game's own player code in a 68000 emulator ([`original/music/songs/`](original/music/songs/README.md))
 - [x] Disk rebuild: an extended ADF built from the sources, booted in WinUAE and level 1 played
-- [ ] Still open: high-score saving on the rebuilt disk, a full play-through, and the enhanced version (cheat mode, AmigaDOS disk, faster display) – see [TODO.md](original/docs/TODO.md)
+- [x] Level B (the tiles, map, music and graphics) as sources: labelled blocks that level A points into by label, so both can be assembled anywhere
+- [x] Enhanced version: AmigaDOS disk, file cache, title menu and cheats, A1200 support; every level checked frame by frame against the original in an emulator, and played through in WinUAE
+- [ ] Still open: the faster display (corkscrew scroller, 50 Hz), CD32 pad support, the music players' disassembly – see [TODO.md](original/docs/TODO.md)
 
 ## Game data
 
@@ -56,4 +58,4 @@ python3 -I original/tools/verify.py      # needs vasmm68k_mot
 VASM=vasmm68k_mot python3 -I original/tools/build_disk.py --from-source R-Type.adf
 ```
 
-The same is done on every push by a GitHub Action (`.github/workflows/build.yml`): it builds vasm, checks that all 13 sources assemble byte-identical, builds `R-Type.adf` from the sources and attaches it to the run as an artifact (*Actions* → the run → *Artifacts*).
+The same is done on every push by a GitHub Action (`.github/workflows/build.yml`): it builds vasm, checks that all the sources assemble byte-identical (and that each level's A and B still assemble together, `check_levelab.py`), builds `R-Type.adf` from the sources, builds the enhanced disk and runs its tests in a 68000 emulator, and attaches both disks to the run as artifacts (*Actions* → the run → *Artifacts*).
