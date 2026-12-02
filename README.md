@@ -9,7 +9,7 @@ Reverse-engineering and annotated disassembly of the Amiga **R-Type** (Electric 
 | Folder | Contents |
 |---|---|
 | [`original/`](original/) | Byte-identical, annotated disassembly of the original disk, the extraction tools and documentation |
-| [`enhanced/`](enhanced/README.md) | The game on an ordinary AmigaDOS (OFS) disk, bootable on Kickstart 1.3: files read with the 4489_byteloader, ZX0-packed, cached in spare memory, high scores saved to a block of their own. A title menu with cheats (infinite lives, invincibility, start stage, full weapons, stage skip, sound test). A faster display: a corkscrew scroller that draws only what changes, and 50 Hz (an in-between picture between the game's 25 Hz frames, with run-ahead: a new picture in 96-100% of PAL frames). Runs on the A500 and the A1200. Next: more 50 Hz on the busiest stages; later, CD32 pad |
+| [`enhanced/`](enhanced/README.md) | The game on an ordinary AmigaDOS (OFS) disk, bootable on Kickstart 1.3: files read with the 4489_byteloader, ZX0-packed, cached in spare memory, high scores saved to a block of their own. A title menu with cheats (infinite lives, invincibility, start stage, full weapons, stage skip, sound test). A faster display: a corkscrew scroller that draws only what changes, and 50 Hz (an in-between picture between the game's 25 Hz frames, with run-ahead and a third buffer: a new picture in 97-100% of PAL frames). Runs on the A500 and the A1200. Next: more 50 Hz on the busiest stages; later, CD32 pad |
 
 Documentation is in [`original/docs/`](original/docs/README.md):
 

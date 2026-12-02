@@ -66,6 +66,7 @@ raster          macro
                 jmp     (DispFrame).l
                 jmp     (DispFrameDone).l
                 jmp     (DispRecObj).l
+                jmp     (DispDrain).l
 
 PR_BYTES        equ     42              ; a plane's line: 20 words fetched, 1 hidden
 PF_LINE         equ     4*PR_BYTES      ; a line, 168
@@ -77,11 +78,14 @@ REGION          equ     $2D1BA          ; the original's screens
 BASE0           equ     REGION+2        ; (2 bytes before for a BOB's left spill)
 BASE1           equ     BASE0+STRIDE
 PRIS            equ     BASE1+STRIDE
+THIRD           equ     DRAW_LISTS-STRIDE       ; a third shown buffer, where there is room
+BASE2           equ     THIRD+2                 ;  (ThreeBufs): just under the draw lists
 SHADOW          equ     REGION+3*STRIDE ; PF_ROWS x PF_COLS words
 MAXRECT         equ     96
 LIST0           equ     SHADOW+PF_ROWS*PF_COLS*2
 LIST1           equ     LIST0+MAXRECT*8
-WORK_END        equ     LIST1+MAXRECT*8
+LIST2           equ     LIST1+MAXRECT*8
+WORK_END        equ     LIST2+MAXRECT*8
                 ifgt    WORK_END-$48BBA
                 fail    "the buffers and lists are over the screens' memory"
                 endc
@@ -107,9 +111,10 @@ MID_LIST        equ     DRAW_LISTS+2*MAXDRAW*D_SIZE ; the half-way picture: x, y
 SubList         equ     MID_LIST+8*MAXDRAW      ; the copper's detour (BuildSubList), 32 words
 ; the scroller's variables (DispEnter sets them all up)
 VARS            equ     SubList+64
-Buf0            equ     VARS                    ; the two shown buffers (B_*)
+Buf0            equ     VARS                    ; the shown buffers (B_*): two, or three
 Buf1            equ     VARS+B_SIZE
-CurBufPtr       equ     VARS+2*B_SIZE           ; the buffer being drawn
+Buf2            equ     VARS+2*B_SIZE
+CurBufPtr       equ     VARS+3*B_SIZE           ; the buffer being drawn
 DrawNow         equ     CurBufPtr+4             ; this game frame's draw list
 DrawPrev        equ     DrawNow+4               ;  and the last one's
 CopperBack      equ     DrawPrev+4              ; the copper list just past the jump to SubList
@@ -128,7 +133,13 @@ DrawPtr         equ     TickPending+2           ; the next entry on this game fr
 DrawEnd         equ     DrawPtr+4               ;  and the list's end
 OffX            equ     DrawEnd+4               ; a picture's place: level to screen
 OffY            equ     OffX+2
-VARS_END        equ     OffY+2
+NBufs           equ     OffY+2                  ; shown buffers: 2, or 3 (ThreeBufs)
+ShowIdx         equ     NBufs+2                 ; the one on the screen
+DrawIdx         equ     ShowIdx+2               ; the one drawn next
+Queued          equ     DrawIdx+2               ; pictures drawn, waiting to be shown
+LastShowAt      equ     Queued+2                ; the frame (CoperCount) the last one is due
+NowStep         equ     LastShowAt+2            ; the game frame's own picture's step
+VARS_END        equ     NowStep+2
 
 HIDDEN_TILES    equ     2               ; the hidden column's tiles drawn a game frame (13 in 7)
 
@@ -146,7 +157,12 @@ B_N             equ     8
 B_ALL           equ     10
 B_LIST          equ     12
 B_CON           equ     16              ; its BPLCON1 (the fine scroll it was drawn for)
-B_SIZE          equ     18
+B_STEP          equ     18              ; drawn, waiting: frames after the last flip before
+                                        ;  it may be shown (1; 2 without a half-way picture)
+B_SIZE          equ     20
+                ifgt    VARS_END-DISP_ORG
+                fail    "the scroller's variables run into its code"
+                endc
 
 ;==============================================================================
 ; DispEnter: from StartLevel's ClearPlayfield.  The three buffers cleared,
@@ -167,6 +183,20 @@ DispEnter:
                 move.w  #(846<<6)|PF_COLS,$58(a6)
                 adda.l  #STRIDE,a0
                 dbra    d1,.clear
+                moveq   #2,d2                   ; a third shown buffer on this stage?
+                moveq   #0,d0
+                move.b  (Level).l,d0
+                cmp.w   #8,d0
+                bcc.b   .two
+                lea.l   (ThreeBufs).l,a0
+                tst.b   (a0,d0.w)
+                beq.b   .two
+                moveq   #3,d2
+.w3:            btst.b  #$6,$2(a6)
+                bne.b   .w3
+                move.l  #THIRD,$54(a6)
+                move.w  #(846<<6)|PF_COLS,$58(a6)
+.two:
                 move.w  #$7FFF,(ShadowCol).l    ; (the first frame: all unknown)
                 lea.l   (VARS).l,a0             ; the variables: all 0, then
                 moveq   #(VARS_END-VARS)/2,d0
@@ -176,6 +206,11 @@ DispEnter:
                 move.l  #LIST0,(Buf0+B_LIST).l
                 move.l  #BASE1,(Buf1+B_BASE).l
                 move.l  #LIST1,(Buf1+B_LIST).l
+                move.l  #BASE2,(Buf2+B_BASE).l
+                move.l  #LIST2,(Buf2+B_LIST).l
+                move.w  d2,(NBufs).l            ; Buf0 drawn first; none on the screen yet
+                subq.w  #1,d2                   ;  (the last one counts as shown)
+                move.w  d2,(ShowIdx).l
                 move.l  #Buf0,(CurBufPtr).l
                 move.l  #DRAW_LISTS,(DrawNow).l
                 move.l  #DRAW_LISTS+MAXDRAW*D_SIZE,(DrawPrev).l
@@ -258,11 +293,94 @@ FindWaitEC:
 ; leaves it at its way back), and the ship's update for the next VBL (the
 ; original gives two at each 25 Hz flip; here a flip can be missed, when a
 ; half-way picture is late).
+; The flips: the next picture waiting is shown when its step's frames have
+; passed since the last flip (FrameReady for SwapScreens, which flips and
+; clears it; FlipCountdown kept at 0, so its own pacing never stops one).
 DispFrame:
                 move.l  #SubList,(CUSTOM+$84).l
                 addq.w  #1,(CoperCount).l
                 move.w  #1,(ShipUpdatesLeft).l  ; the ship moves every frame, flip or not
+                clr.w   (FlipCountdown).l
+                clr.b   (FrameReady).l
+                tst.w   (Queued).l
+                beq.b   .r
+                movem.l d0/a0,-(a7)
+                move.w  (ShowIdx).l,d0
+                bsr.w   NextIdx
+                bsr.w   BufAt
+                move.w  (CoperCount).l,d0
+                sub.w   (CoperAtFlip).l,d0
+                cmp.w   B_STEP(a0),d0
+                blt.b   .no
+                st.b    (FrameReady).l
+.no:            movem.l (a7)+,d0/a0
+.r:             rts
+
+; BufAt: d0.w = a buffer's number -> a0 = it.  NextIdx: d0.w = the number
+; after it, round the buffers.
+BufAt:          move.w  d0,-(a7)
+                mulu.w  #B_SIZE,d0
+                lea.l   (Buf0).l,a0
+                adda.w  d0,a0
+                move.w  (a7)+,d0
                 rts
+NextIdx:        addq.w  #1,d0
+                cmp.w   (NBufs).l,d0
+                bcs.b   .r
+                moveq   #0,d0
+.r:             rts
+
+; WaitFree: until there is a buffer to draw into: no more than NBufs - 2
+; pictures waiting (one is on the screen, one is drawn).  Uses d0.
+; (FrameReady set while it waits: the interrupt sets it again anyway, and it
+; is how the test machines know to flip.)
+WaitFree:       move.w  (NBufs).l,d0
+                subq.w  #2,d0
+                cmp.w   (Queued).l,d0
+                bge.b   .r
+                st.b    (FrameReady).l
+                bra.b   WaitFree
+.r:             rts
+
+; DispDrain: until every picture drawn has been shown (ClearPfHook, before
+; the buffers change).
+DispDrain:      tst.w   (Queued).l
+                beq.b   .r
+                st.b    (FrameReady).l
+                bra.b   DispDrain
+.r:             rts
+
+; DueBase -> d0.w: the frame the last picture drawn is shown on (the last
+; flip's, if none is waiting; else when it is due).
+DueBase:        move.w  (CoperAtFlip).l,d0
+                tst.w   (Queued).l
+                beq.b   .r
+                move.w  (LastShowAt).l,d0
+.r:             rts
+
+; Queue: the picture just drawn (into DrawIdx) to be shown, d1.w = its step;
+; the next buffer to draw into.  Uses d0-d2, a0.
+Queue:          bsr.w   DueBase
+                add.w   d1,d0                   ; due: the last one's + its step,
+                move.w  (CoperCount).l,d2       ;  or the next frame if that's later
+                addq.w  #1,d2
+                cmp.w   d0,d2
+                ble.b   .due
+                move.w  d2,d0
+.due:           move.w  d0,(LastShowAt).l
+                move.w  (DrawIdx).l,d0
+                bsr.w   BufAt
+                move.w  d1,B_STEP(a0)
+                bsr.w   NextIdx
+                move.w  d0,(DrawIdx).l
+                addq.w  #1,(Queued).l
+                st.b    (FrameReady).l
+                rts
+
+; ThreeBufs: by Level (0-7), whether the stage has room for a third shown
+; buffer at THIRD (build.py checks each level's end, and level 4's map copy)
+ThreeBufs:      dc.b    0,1,1,1,1,1,1,1
+                even
 
 ; BuildSubList: SubList for the buffer just shown, a0: when its top line V is
 ; more than 16 lines down, the screen reaches the buffer's bottom and wraps:
@@ -311,13 +429,11 @@ BuildSubList:
 
 ; CurBuf -> a0 = the buffer being drawn (DrawBuffer), a1 = the other.  Uses d7.
 CurBuf:
+                move.w  (DrawIdx).l,d7
+                mulu.w  #B_SIZE,d7
                 lea.l   (Buf0).l,a0
-                lea.l   (Buf1).l,a1
-                move.l  (DrawBuffer).l,d7
-                cmp.l   (a0),d7
-                beq.b   .r
-                exg     a0,a1
-.r:             rts
+                adda.w  d7,a0
+                rts
 
 ;==============================================================================
 ; DispSetBitplanes: SetBitplanes, from SwapScreens (in the copper
@@ -326,9 +442,19 @@ CurBuf:
 DispSetBitplanes:
                 move.w  (CoperCount).l,(CoperAtFlip).l
                 eori.b  #$FF,(BufferToggle).l
-                bsr.w   CurBuf
+                move.w  (ShowIdx).l,d0          ; the next picture waiting
+                bsr.w   NextIdx
+                move.w  d0,(ShowIdx).l
+                tst.w   (Queued).l
+                beq.b   .q
+                subq.w  #1,(Queued).l
+.q:             move.w  d0,-(a7)
+                bsr.w   NextIdx                 ; (DrawBuffer: the buffer after it - with
+                bsr.w   BufAt                   ;  two, the one drawn next; it changes at
+                move.l  B_BASE(a0),(DrawBuffer).l   ;  every flip, as the tools expect)
+                move.w  (a7)+,d0
+                bsr.w   BufAt
                 move.w  B_CON(a0),(CopBplcon1).l    ; (the logic may be a frame on)
-                move.l  B_BASE(a1),(DrawBuffer).l
                 bsr.w   BuildSubList
                 move.l  B_BASE(a0),d0
                 moveq   #0,d1
@@ -544,7 +670,11 @@ DrawTile:
                 bsr.b   AddRect
                 lea.l   (Buf1).l,a5
                 bsr.b   AddRect
-                movea.l (a7)+,a5
+                cmpi.w  #3,(NBufs).l
+                bne.b   .r
+                lea.l   (Buf2).l,a5
+                bsr.b   AddRect
+.r:             movea.l (a7)+,a5
                 rts
 
 ; AddRect: d7 = offset, d1 = size.w << 16 | modulo.w, a5 = the buffer: onto
@@ -692,7 +822,6 @@ BlitPart:       movem.l d0-d2/d4,-(a7)
                 rts
 
 ;==============================================================================
-;==============================================================================
 ; DispFrameDone: FrameDone (jumped to), in play.  After a game frame: its
 ; picture half way from the last one (each BOB half way, in the level, from
 ; where it was drawn last game frame: matched by its key), shown at the
@@ -702,52 +831,66 @@ BlitPart:       movem.l d0-d2/d4,-(a7)
 ; only its own.  Without a game frame (a state that only waits), the last
 ; picture again.  Run-ahead: it returns as soon as the game frame's own
 ; picture is drawn, and the main loop starts the next game frame while that
-; picture waits for its flip (LoopWaitHook, resident.s); so it first waits
-; for the last picture to be shown before it draws into the other buffer.
+; picture waits for its flip (LoopWaitHook, resident.s).
+; The pictures queue up in the shown buffers, round in turn (two; three
+; where there is room, ThreeBufs): each is drawn as soon as a buffer is
+; free (WaitFree) and shown when its step's frames have passed since the
+; last flip (Queue, DispFrame): 1 after a half-way picture, 2 after a game
+; frame's own picture with none before it.  With three, a picture can be
+; drawn a frame early, so a game frame too busy for its two PAL frames can
+; borrow time from lighter ones on either side.  The half-way picture is
+; drawn only if it can be ready for its frame: the one after the last
+; picture's (shown, or due).
 ;==============================================================================
 DispFrameDone:
                 movem.l d0-d7/a0-a6,-(a7)
                 lea.l   (CUSTOM).l,a6
                 raster  RASTER_WAIT
-.shown:         tst.b   (FrameReady).l          ; the last picture shown first (the
-                bne.b   .shown                  ;  logic ran ahead of it: LoopWaitHook)
-                move.l  (DrawPtr).l,d0          ; this game frame's draws
-                sub.l   (DrawNow).l,d0
+                bsr.w   WaitFree                ; a buffer to draw into (the logic ran
+                move.l  (DrawPtr).l,d0          ;  ahead of the pictures: LoopWaitHook)
+                sub.l   (DrawNow).l,d0          ; this game frame's draws
                 divu.w  #D_SIZE,d0
                 move.w  d0,(DrawCount).l
                 tst.b   (TickPending).l
                 beq.w   .again
                 clr.b   (TickPending).l
-                move.w  (CoperCount).l,d0       ; still in the frame of the last flip?
-                cmp.w   (CoperAtFlip).l,d0
-                bne.b   .late
-                bsr.w   BeamLine                ; and time enough left in it for the
-                move.w  #$EC,d1                 ;  half-way picture (as long as the last
-                sub.w   d0,d1                   ;  picture took)?  Lines to the flip, at
-                bpl.b   .left                   ;  the copper interrupt's line $EC
+                move.w  #2,(NowStep).l          ; (without a half-way picture: 25 Hz)
+                bsr.w   DueBase                 ; the half-way picture's frame: the one
+                addq.w  #1,d0                   ;  after the last picture drawn
+                move.w  d0,d5
+                sub.w   (CoperCount).l,d0       ; flips to it
+                ble.b   .now                    ; (gone: only this game frame's picture)
+                subq.w  #1,d0
+                mulu.w  #313,d0                 ; time enough to draw it (as long as the
+                move.w  d0,d4                   ;  last picture took)?  Whole frames to it
+                bsr.w   BeamLine                ;  and the lines to the next flip, at the
+                move.w  #$EC,d1                 ;  copper interrupt's line $EC
+                sub.w   d0,d1
+                bpl.b   .left
                 add.w   #313,d1
-.left:          move.w  (RenderLines).l,d2
+.left:          add.w   d4,d1
+                move.w  (RenderLines).l,d2
                 addq.w  #6,d2                   ; (and a little over)
                 cmp.w   d2,d1
-                bcc.b   .mid
-                move.w  #1,(FlipCountdown).l    ; no: only this game frame's picture, and
-                bra.b   .now                    ;  not shown before the frame after (25 Hz)
-.mid:
+                bcs.b   .now
+                move.w  d5,-(a7)
                 moveq   #1,d7
                 raster  RASTER_MID
                 bsr.w   Render                  ; half way
                 raster  RASTER_WAIT
-                move.w  (CoperCount).l,d0       ; drawn in time for its frame?
-                cmp.w   (CoperAtFlip).l,d0
-                bne.b   .late                   ; no: this game frame's picture over it
-                st.b    (FrameReady).l
-                bsr.w   MidShown                ; until it is shown
-                bra.w   .now
-.late:
+                move.w  (a7)+,d0                ; drawn in time for its frame?
+                sub.w   (CoperCount).l,d0
+                ble.b   .now                    ; no: this game frame's picture over it
+                moveq   #1,d1
+                bsr.w   Queue
+                move.w  #1,(NowStep).l
+                bsr.w   WaitFree
 .now:           moveq   #0,d7
                 raster  RASTER_NOW
                 bsr.w   Render                  ; this game frame's
                 raster  RASTER_WAIT
+                move.w  (NowStep).l,d1
+                bsr.w   Queue
                 move.l  (DrawNow).l,d0          ; its list is the last one now
                 move.l  (DrawPrev).l,a0
                 move.l  a0,(DrawNow).l
@@ -760,16 +903,11 @@ DispFrameDone:
 .again:         movea.l (DrawPrev).l,a0         ; the last picture again
                 move.w  (DrawPrevCount).l,d6
                 bsr.w   RenderList
-.set:           st.b    (FrameReady).l          ; shown at the next flip; the main loop
-                raster  RASTER_LOGIC            ;  goes on with the next game frame now
-                movem.l (a7)+,d0-d7/a0-a6
+                moveq   #1,d1
+                bsr.w   Queue
+.set:           raster  RASTER_LOGIC            ; the main loop goes on with the next
+                movem.l (a7)+,d0-d7/a0-a6       ;  game frame now
                 jmp     (FrameDone+6).l
-
-; MidShown: wait until the half-way picture is shown (SwapScreens clears
-; FrameReady)
-MidShown:       tst.b   (FrameReady).l
-                bne.b   MidShown
-                rts
 
 ; BeamLine -> d0.w = the raster line now
 BeamLine:

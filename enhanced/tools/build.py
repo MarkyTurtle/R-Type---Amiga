@@ -221,7 +221,7 @@ def main():
     resident, _ = assemble(os.path.join(SRC, 'resident.s'), os.path.join(BUILD, 'resident.bin'))
     symfile(['game_low.bin.lst', 'resident.bin.lst'])
     menu, _ = assemble(os.path.join(SRC, 'menu.s'), os.path.join(BUILD, 'menu.bin'))
-    display, _ = assemble(os.path.join(SRC, 'scroller.s'), os.path.join(BUILD, 'display.bin'),
+    display, dsyms = assemble(os.path.join(SRC, 'scroller.s'), os.path.join(BUILD, 'display.bin'),
                           ['-DRASTER=1'] if RASTER else [])
     rd = lambda n: open(os.path.join(FILES, n), 'rb').read()
     picture = rd('boot_6efa0.bin')[:0xA3C0]                         # title picture + font
@@ -277,6 +277,11 @@ def main():
     assert fid['DISP_LOAD'] + fid['DISP_LIMIT'] - fid['DISP_ORG'] <= fid['DRAW_LISTS'], \
         'the scroller loaded at DISP_LOAD runs into the draw lists'
     assert fid['DISP_LOAD'] >= max(levels.values()), 'the scroller loaded at DISP_LOAD is over a level'
+    # the third shown buffer (THIRD up to the draw lists) on the stages ThreeBufs says have room
+    three = display[dsyms['ThreeBufs'] - fid['DISP_ORG']:][:8]
+    for n, top in levels.items():
+        if three[n - 1]:
+            assert top <= dsyms['THIRD'], 'level %d reaches the third buffer at $%X' % (n, dsyms['THIRD'])
 
     # 3. pack, and check each in-place unpacking against what must survive it
     stored = {}
@@ -357,8 +362,10 @@ def main():
     for i, name, n, p, m, dest in report:
         print('%-4d %-11s %9d %9d %7s  $%05X' % (i, name, n, p, '-' if m is None else m, offsets[i]))
     used = sum(len(stored[i][0]) for i in files)
-    print('free above each level in play (to the draw lists at DRAW_LISTS): ' + ', '.join('%d: $%05X %.1fK' % (n, t, (fid['DRAW_LISTS'] - t) / 1024)
-                                                     for n, t in levels.items()))
+    print('free above each level in play (to the draw lists at DRAW_LISTS, or to the third buffer at '
+          '$%05X where it is used): ' % dsyms['THIRD'] + ', '.join(
+              '%d: $%05X %.1fK' % (n, t, ((dsyms['THIRD'] if three[n - 1] else fid['DRAW_LISTS']) - t) / 1024)
+              for n, t in levels.items()))
     print('files %d bytes on disk; %d blocks free (%d KB)' % (used, disk.free_blocks(), disk.free_blocks() // 2))
     print('wrote %s%s' % (os.path.relpath(out, ROOT), ' (xdftool: files read back through the file system)' if xdf.returncode == 0 else ''))
 

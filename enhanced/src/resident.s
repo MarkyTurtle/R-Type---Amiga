@@ -184,10 +184,9 @@ SetBplHook:
 ; starting, the scroller takes over (it clears its buffers).  From anywhere
 ; else: a text screen or the title, the original's layout again.
 ClearPfHook:
-                tst.b   (DispMode).l            ; in play a picture may still be waiting
-                beq.b   .go                     ;  for its flip (LoopWaitHook): shown
-.shown:         tst.b   (FrameReady).l          ;  first, before its buffers change
-                bne.b   .shown
+                tst.b   (DispMode).l            ; in play pictures may still be waiting
+                beq.b   .go                     ;  for their flips (LoopWaitHook): shown
+                jsr     (DJ_DRAIN).l            ;  first, before the buffers change
 .go:            cmpi.l  #StartLevel+4,(a7)
                 bne.b   .other
                 jmp     (DJ_ENTER).l            ; (it sets DispMode when it's ready)

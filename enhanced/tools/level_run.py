@@ -52,7 +52,9 @@ class Level(Title):
         disp = open(os.path.join(BUILD, 'display.bin'), 'rb').read()
         u.mem_write(DISP_ORG, disp)
         u.mem_write(layout()['DISP_LOAD'], disp)    # (LoadDisplay copies it up from there)
-        self.swap_point(syms('display.bin.lst')['MidShown'])
+        d = syms('display.bin.lst')
+        self.swap_point(d['WaitFree'])          # (the scroller's waits for a flip)
+        self.swap_point(d['DispDrain'])
         if kind == 'enh':
             data = open(os.path.join(BUILD, 'level%d.bin' % n), 'rb').read()
             u.mem_write(LEVEL_A, data)

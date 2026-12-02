@@ -42,6 +42,15 @@ def run(n, vbls, complete_at=None):
             problems.append('VBL %d: %s at pc $%X' % (v, ex, mc.cpu.r_pc()))
             break
         mode = mc.mem.r8(rs['DispMode'])
+        if 'shown_ok' not in locals():
+            ds = syms('display.bin.lst')
+            stride = 846 * 42
+            def shown_ok(a, level):
+                # one of the shown buffers (not the pristine one): the two in the original's
+                # screens, and the third under the draw lists on the stages with room for it
+                if 0x2D1BA <= a < 0x2D1BA + 2 * stride:
+                    return True
+                return bool(mc.mem.r8(ds['ThreeBufs'] + level)) and ds['THIRD'] <= a < ds['THIRD'] + stride
         mod = mc.mem.r16(modaddr)
         bpl = mc.mem.r16(g['CopBplPtrs']) << 16 | mc.mem.r16(g['CopBplPtrs'] + 4)
         state = mc.name(mc.mem.r32(g['GameState']))
@@ -58,7 +67,7 @@ def run(n, vbls, complete_at=None):
                                 % (v, mode, mc.mem.r32(waitaddr)))
         else:
             odd_copper = 0
-        if mode and mc.flips and not (0x2D1BA <= bpl < 0x2D1BA + 3 * 846 * 42):
+        if mode and mc.flips and not shown_ok(bpl, mc.mem.r8(g['Level'])):
             problems.append('VBL %d: the scroller shows $%X' % (v, bpl))
         if mc.flips and mc.flips[-1] > last_flip:
             last_flip = mc.flips[-1]

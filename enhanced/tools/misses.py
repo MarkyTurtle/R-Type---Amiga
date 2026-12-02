@@ -5,7 +5,7 @@ in-between picture (or none), its own picture.  The CPU's time is profiled per g
 per phase, and the frames with and without an in-between picture are compared.
 
     python3 -I enhanced/tools/build.py --raster
-    python3 -I enhanced/tools/misses.py 3 7 [--frames N] [--build DIR]
+    python3 -I enhanced/tools/misses.py 3 7 [--frames N] [--build DIR] [--fixed] [--flat]
     python3 -I enhanced/tools/build.py          (the normal build again)
 """
 import os, sys, collections, statistics
@@ -13,11 +13,12 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 LOGIC, SCAN, MID, NOW, WAIT = 0xC00, 0xCC0, 0x0C0, 0x00F, 0x000
 FIXED = '--fixed' in sys.argv
+FLAT = '--flat' in sys.argv                     # by the routine the CPU is in, not the GameFrame one
 PHASE = {LOGIC: 'logic', SCAN: 'logic', MID: 'mid', NOW: 'own', WAIT: 'wait'}
 
 
 def main():
-    args = [a for a in sys.argv[1:] if a != '--fixed']
+    args = [a for a in sys.argv[1:] if a not in ('--fixed', '--flat')]
     frames, build = 600, None
     if '--frames' in args:
         i = args.index('--frames'); frames = int(args[i + 1]); del args[i:i + 2]
@@ -153,11 +154,14 @@ def report(n, mc):
                 continue
             top = collections.Counter()
             for (t, who), c in agg.items():
-                top[t + ' ' + who if who.startswith('(') else t] += c
+                if FLAT:
+                    top[who if not who.startswith('(') else t + ' ' + who] += c
+                else:
+                    top[t + ' ' + who if who.startswith('(') else t] += c
             tot = sum(top.values())
             print('  %s, frames %s: %dK a frame (CPU samples; the interrupts not in it)' % (
                 phase, name, tot // cnt // 1000))
-            for k, c in top.most_common(7):
+            for k, c in top.most_common(16 if FLAT else 7):
                 print('      %5.1fK  %s' % (c / cnt / 1000, k))
 
 

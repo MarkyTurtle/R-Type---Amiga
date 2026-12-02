@@ -12,7 +12,7 @@ itself is the original's, with:
 - a faster display: the **corkscrew scroller** draws only what changes (a game frame takes about
   half as long), BOBs are clipped at the screen's edges, and the display runs at **50 Hz**. An
   in-between picture goes between the game's 25 Hz frames, and with **run-ahead** there's a new
-  picture in 96-100% of PAL frames on every stage.
+  picture in 97-100% of PAL frames on every stage (a third shown buffer on stages 2-8).
 
 Status (Dec 2026): all of this is on `main`, and the game has been played through on an A500 and
 an A1200. Next, in `../original/docs/TODO.md` section 7: the rest of *More 50 Hz* (cheaper BOB
@@ -269,6 +269,19 @@ display now gets a new picture every frame, as in NZS:
   new pictures in 96-100% of PAL frames on every stage (78-100% without), measured with
   `tools/timing.py` over 1000 game frames a stage. The logic is never more than one picture
   ahead, and the ship is a sprite moved in the VBL, so the controls are as quick as before.
+- **A third shown buffer** (stages 2-8, at `$73934–$7C3FF` under the draw lists; stage 1 has no
+  room). The pictures queue up in the shown buffers, round in turn: each is drawn as soon as a
+  buffer is free (`WaitFree`) and shown when its step has passed since the last flip, 1 frame
+  after an in-between picture or 2 after a game frame's own picture with none before it
+  (`Queue`; `DispFrame` sets FrameReady for SwapScreens only then). An in-between picture is
+  drawn only if it can be ready for its frame, the one after the last picture's (shown, or
+  due). With three buffers a picture can be drawn a frame early, so a game frame too busy for
+  its two PAL frames borrows time from lighter ones. `ThreeBufs` says which stages have it, and
+  `build.py` checks that those levels end below it. `timing.py --fixed`, 1000 game frames, PAL
+  frames with a new picture, stages 3/5/7: 95.7/98.2/99.7% -> 97.0/99.75/100%, the rest 100%.
+  What stage 3 still misses is a stretch of about 60 frames where each picture has about 40
+  large BOBs: the blitter alone needs more than two PAL frames a game frame there, so the game
+  slows to about 17 game frames a second, as it did before.
 - The ship, Bits and Force are sprites, moved every VBL as before. In play the ship gets its
   update every VBL even when there's no flip.
 - A BOB that is new since the last game frame (a shot just fired, a laser's newest segment) isn't
@@ -406,20 +419,22 @@ space (`src/cheats.s`).
 | `$4935A–$49D47` | the object table: 41 objects (see `InitObjects`) |
 | `$49D48–` | `resident.s` (cheats), up to `$4A2E3` |
 | `$4A2E4–` | the level: part A, then part B (level 4 also copies its map just past its end, 4.4K) |
-| up to `$7C3FF` | **free**: one block |
+| up to `$7C3FF` | **free**: one block (on stages 2-8 up to `$73933`) |
+| `$73934–$7C3FF` | in play on stages 2-8: the third shown buffer (`THIRD`, `ThreeBufs` in `scroller.s`) |
 | `$7C400–$7DD95` | in play: the two draw lists, the in-between picture's list, the copper's detour and the scroller's variables (the MFM buffer's place, used only while loading) |
 | `$7DE00–$7E8E3` | in play: the scroller (`scroller.s`, room up to `$7FFFF`); loaded to `$7A100` with each level and copied up. On the title: the MFM buffer's end, the high scores' buffer (`$7F400`), the title menu (`$7F600`) |
 
-Free above each level in play, up to the draw lists (`build.py` prints it):
+Free above each level in play, up to the draw lists on stage 1 and up to the third buffer on
+the others (`build.py` prints it):
 
 | Stage | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 |
 |---|---|---|---|---|---|---|---|---|
 | from | `$78639` | `$7070A` | `$6ED70` | `$6E772` | `$66B1E` | `$63140` | `$6FC3B` | `$65E20` |
-| free | 15.4K | 47.2K | 53.6K | 55.1K | 86.2K | 100.7K | 49.9K | 89.5K |
+| free | 15.4K | 12.5K | 18.9K | 20.4K | 51.5K | 66.0K | 15.2K | 54.8K |
 
 On the title the top block holds the title music, the high-score save buffers, the byte
 loader's MFM buffer (`$7C400–$7F3FF`, while loading) and the title menu (`$7F600`). In play the
-scroller (loaded with each level) takes `$7F600` and its draw lists the MFM buffer's place; they
+scroller (loaded with each level) takes `$7DE00` and its draw lists the MFM buffer's place; they
 are only needed in play, and the MFM buffer is used again when the next stage loads, so the
 scroller sets them all up again at each level's start (`DispEnter`). The rest is free.
 
@@ -466,7 +481,7 @@ game's interrupts at the vertical blank and the copper line, each blit's time wi
 the CPU off the bus. It prints how long the game frames take, how many PAL frames get a new
 picture, and each routine's share. The figures are in `../original/docs/TODO.md` (*Display and
 drawing speed-ups*, *More 50 Hz*): the original's full background redraw was 90% of a PAL frame
-on its own; now 96-100% of PAL frames get a new picture. `tools/picture.py` runs the same
+on its own; now 97-100% of PAL frames get a new picture. `tools/picture.py` runs the same
 machine with real blits and renders each picture as it is shown, to check by eye (the red
 helix's fix was found this way).
 

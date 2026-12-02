@@ -70,6 +70,7 @@ DJ_LEAVE        equ     DISP_ORG+24
 DJ_FRAME        equ     DISP_ORG+30
 DJ_FRAMEDONE    equ     DISP_ORG+36
 DJ_RECOBJ       equ     DISP_ORG+42     ; ObjAnimDraw in play: onto the draw list
+DJ_DRAIN        equ     DISP_ORG+48     ; until every picture drawn has been shown
 DRAW_LISTS      equ     $7C400          ; in play: the draw lists (the MFM buffer's place,
                                         ;  used only while loading)
 
