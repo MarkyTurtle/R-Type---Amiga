@@ -49,6 +49,9 @@ class Level(Title):
         self.n, self.kind = n, kind
         u, g = self.u, self.g
         u.mem_write(RES_ORG, open(os.path.join(BUILD, 'resident.bin'), 'rb').read())
+        # the enemy bullets blitted, as the original's (as sprites they are not in the
+        # playfield the runs compare)
+        u.mem_write(syms('resident.bin.lst')['SpriteBullets'], b'\x00')
         disp = open(os.path.join(BUILD, 'display.bin'), 'rb').read()
         u.mem_write(DISP_ORG, disp)
         u.mem_write(layout()['DISP_LOAD'], disp)    # (LoadDisplay copies it up from there)

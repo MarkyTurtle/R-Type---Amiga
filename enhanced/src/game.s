@@ -3332,50 +3332,13 @@ CopperInt:
                 move.w  #$10,$9C(a6)                ; acknowledge COPER
                 bsr.w   SwapScreens                 ; flip buffers if a frame is ready
                 bsr.w   UpdateForce                 ; Force: animate, aim SPR0-3, run its state
-                lea.l   ($490A2).l,a0               ; upper Bit into SPR4/5 (13 longs)
-                movea.l (UpperBitFrame).l,a1
-                move.w  #$C,d3
-                bsr.w   CopySprite
-                lea.l   ($490D6).l,a0               ; ship left half, chained below it
-                movea.l (ShipSpriteFrame).l,a1
-                move.w  #$E,d3
-                bsr.w   CopySprite
-                lea.l   ($491F2).l,a0               ; ship right half into SPR6/7
-                bsr.w   CopySprite
-                lea.l   ($49112).l,a0               ; lower Bit, chained in SPR4/5
-                movea.l (LowerBitFrame).l,a1
-                move.w  #$C,d3
-                bsr.w   CopySprite
-                lea.l   ($490A2).l,a0
-                movem.w (UpperBitPos).l,d0-d1       ; now the positions:
-                moveq   #12,d2
-                move.w  #$A8,d3
-                bsr.b   SetSprite
-                lea.l   ($490D6).l,a0
-                movem.w (ShipX).l,d0-d1
-                move.b  (ShipAlive).l,d6            ; while respawning the ship blinks:
-                bne.b   .025fe
-                btst.b  #$1,(VblCountLoByte).l      ; every other 2 VBLs ...
-                beq.b   .025fe
-                moveq   #95,d0                      ; ... it is put off-screen
-.025fe:
-                moveq   #14,d2
-                bsr.b   SetSprite
-                add.w   #$10,d0                     ; right half 16 pixels on
-                lea.l   ($491F2).l,a0
-                bsr.b   SetSprite
-                sub.w   #$6F,d0                     ; ship x in game coordinates
-                beq.b   .02620
-                sub.w   #$C,d1
-                movem.w d0-d1,(ShipPos).l           ; -> ShipPos for the game and levels
-.02620:
-                lea.l   ($49112).l,a0
-                movem.w (LowerBitPos).l,d0-d1
-                moveq   #12,d2
-                bsr.b   SetSprite
-                jmp     (MJ_SPRITES).l              ; (enhanced: movem.l (a7)+,d0-d7/a0-a6;
-                                                    ;  rte - after the enemy bullets go into
-                                                    ;  the sprites around these, in play)
+                jmp     (MJ_SPRITES).l              ; (enhanced: the rest - the Bits and the
+                                                    ;  ship into SPR4-7, their positions,
+                                                    ;  ShipPos - is resident.s's SpriteHook,
+                                                    ;  at the addresses it is given: these,
+                                                    ;  or in play with the bullet sprites the
+                                                    ;  scroller's; then movem and rte)
+                dcb.w   89,$4E71
 
 ; SetSprite: d0,d1 = x,y  d2 = height  a0 = sprite
 ; Builds SPRxPOS/SPRxCTL from x,y,height; the second control word (d3 bytes

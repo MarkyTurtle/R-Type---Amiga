@@ -162,24 +162,55 @@ B_STEP          equ     18              ; drawn, waiting: frames after the last 
                                         ;  it may be shown (1; 2 without a half-way picture)
 B_SIZE          equ     20
 ; The enemy bullets as hardware sprites (SpriteBullets, resident.s): at the
-; top of the scroller's space, in play only (chip memory)
-SPRBUF          equ     $7F200
-SB_LISTS        equ     SPRBUF                  ; the sprite channels' lists, each frame
-SB_LISTS_END    equ     SB_LISTS+$A00
-SB_PAIRMAX      equ     12                      ; bullets in a pair, at most
-SB_PAIRSIZE     equ     2+SB_PAIRMAX*4          ; a pair's: count, (HSTART, VSTART) by line
-SB_PICSIZE      equ     4*SB_PAIRSIZE           ; a picture's: its four pairs'; one a shown
-SB_PIC          equ     SB_LISTS_END            ;  buffer
-SB_MAP          equ     SB_PIC+3*SB_PICSIZE     ; the lines taken, a pair's 17 words each
-SB_FORCE        equ     SB_MAP+4*34             ; the engine's SPR0-3 pointers (the Force)
-SB_ORDER        equ     SB_FORCE+16             ; the pairs to try: (map.l, list offset.w),
-SB_CUR          equ     SB_ORDER+4*6            ;  least to copy first; the picture's lists
+; top of the scroller's space, in play only (chip memory).  Each sprite's
+; data: SB_K bullet slots, the engine's own (the Force's frame, copied; the
+; Bits and the ship, which SpriteHook puts there), SB_K slots more, an end.
+; A slot is its control words and a bullet's 6 lines, there from the start;
+; each frame only the control words are written, the copper pointed at the
+; first slot used, and the first unused one after made the end.
+SB_K            equ     4                       ; slots before, and after
+SB_SLOT         equ     4+6*4
+SB_SLOTS        equ     SB_K*SB_SLOT
+SB_STRIDE       equ     2*SB_SLOTS+$A4+4        ; SPR4's to SPR5's (SPR6's to SPR7's)
+SB_FREG         equ     2*SB_SLOTS+4+22*4+4     ; a Force sprite's (its frames: 22 lines
+                                                ;  at most)
+SPRBUF          equ     $80000-(4*SB_STRIDE+4*SB_FREG)
+SB_R4           equ     SPRBUF                  ; SPR4, SPR5 at SB_STRIDE
+SB_E4           equ     SB_R4+SB_SLOTS          ; (SprE4)
+SB_R6           equ     SB_R4+2*SB_STRIDE       ; SPR6, SPR7
+SB_E6           equ     SB_R6+SB_SLOTS          ; (SprE6)
+SB_RF           equ     SB_R6+2*SB_STRIDE       ; SPR0-3, SB_FREG apart
+SB_REND         equ     SB_RF+4*SB_FREG
+SB_PAIRMAX      equ     2*SB_K                  ; bullets in a pair, at most
+SB_PAIRSIZE     equ     4+SB_PAIRMAX*4          ; a pair's: count, of them before the
+SB_PICSIZE      equ     4*SB_PAIRSIZE           ;  engine's, (SPRxPOS, CTL) by line; a
+SB_END          equ     SB_REND                 ;  picture's: its four pairs'; one a shown
+                                                ;  buffer
+SB_MAP          equ     $490A2                  ; the lines taken, a pair's 17 words each,
+SB_PIC          equ     SB_MAP+4*34             ;  and the pictures' lists: in the engine's
+                                                ;  SPR4-7 data, unused while ours are
+                                                ;  (SpriteHook writes the data again when
+                                                ;  it is used; SprRestore the ends)
+                ifgt    SB_PIC+3*SB_PICSIZE-$492DA
+                fail    "the sprite bullets' lists run past the engine's SPR7 data"
+                endc
+SB_VARS         equ     SB_R6+2*SB_SLOTS+$3C+4  ; (SPR6's space past its end: the rest)
+SB_FORCE        equ     SB_VARS                 ; the engine's SPR0-3 pointers
+SB_AFT          equ     SB_FORCE+16             ; the pairs' first slots after (even sprite)
+SB_TOP          equ     SB_AFT+16               ; the pairs' tops (SprMakeMap's SprSpan)
+SB_CUR          equ     SB_TOP+8                ; the picture's lists
 SB_HOFF         equ     SB_CUR+4                ; its HSTART less x: $80 + its delay
-SB_MAPOK        equ     SB_HOFF+2               ; its line maps made (at its first bullet)
-SB_OURS         equ     SB_MAPOK+1              ; the copper on our lists (SprBuild)
-SB_NBUL         equ     SB_OURS+1               ; the game frame's bullets (first frames)
-SB_USE          equ     SB_NBUL+2               ; its pictures' bullets as sprites
-SB_END          equ     SB_USE+2
+SB_FSIZE        equ     SB_HOFF+2               ; a Force sprite's size in SB_FORCE's (0: to do)
+SB_NBUL         equ     SB_FSIZE+2              ; the game frame's bullets (first frames)
+SB_MAPOK        equ     SB_NBUL+2               ; the picture's line maps made
+SB_ON           equ     SB_MAPOK+1              ; our sprite data in use (SprInit)
+SB_USE          equ     SB_ON+1                 ; the game frame's bullets as sprites
+SB_FCOPY        equ     SB_USE+1                ; the Force's frame to copy whole
+SB_OURS         equ     SB_FCOPY+1              ; bullets shown (else the engine's alone)
+SB_VEND         equ     SB_OURS+1
+                ifgt    SB_VEND-(SB_R6+SB_STRIDE)
+                fail    "the sprite bullets' variables run into SPR7's"
+                endc
                 ifgt    SB_END-DISP_LIMIT
                 fail    "the sprite bullets' space runs past DISP_LIMIT"
                 endc
@@ -432,61 +463,139 @@ Queue:          bsr.w   DueBase
 ; $C00, yellow $FD0 for the playfield's $B70-$D70, $B00, $FF0: all 16 are
 ; the ship's, Bits' and Force's, so not exact).  Only its rows 4-9 have
 ; anything in them: 6 lines.
+; Each sprite's data is laid out once (SprInit): SB_K bullet slots, the
+; engine's (SpriteHook puts the Bits and the ship there; the Force's frame
+; is copied in when it changes, SprForce), SB_K slots more, an end.  The
+; slots have the bullet's lines already.
 ; When a picture is drawn (RenderMid) a bullet's first frame tries the pairs
 ; (SprBullet): lines free of the Force, the ship and the Bits as they are
-; now, SB_MARGIN either side (they move at 50 Hz, the picture is shown up
-; to two frames later), and of the picture's other bullets with a line
-; between.  One taken goes on the picture's list (SB_PIC, by buffer) and
-; isn't blitted; the rest are BOBs as before (and the frames when a bullet
-; breaks up).  Each frame, after the flip, SprBuild merges the shown
-; picture's bullets into the engine's lists by line, a pair at a time,
-; into SB_LISTS, and points the copper at them; a bullet that has come to
-; overlap after all is left out that frame.  Pairs with none keep the
-; engine's own lists.  So the in-between pictures' bullets (half way) are
-; shown the same way.
+; now - from the first of them to the last - SB_MARGIN either side (they
+; move at 50 Hz, the picture is shown up to two frames later), and of the
+; picture's other bullets with a line between; and a slot free on its side.
+; One taken goes on the picture's list (SB_PIC, by buffer) and isn't
+; blitted; the rest are BOBs as before (and the frames when a bullet breaks
+; up).  Each frame (SprBuild, CopperInt's end) the shown picture's bullets
+; are only their slots' control words: the copper pointed at the first slot
+; used before the engine's, the first unused one after made the end.  A
+; bullet that has come to overlap the engine's after all is left out that
+; frame.  So the in-between pictures' bullets (half way) are shown the
+; same way.  A Bit not owned (x 0, so not seen; the engine parks it at the
+; screen's top or bottom) is put next to the ship, out of the bullets' way.
+; A Force not shown (x 0) is left out: the copper on the slots after it.
 
-; SprInit: DispEnter.  SprRestore: DispLeave, or SpriteBullets off.
-SprInit:        movem.l d0/a0-a2,-(a7)
-                lea.l   (CopForceSprites).l,a1
-                lea.l   (SB_FORCE).l,a2
-                moveq   #3,d0
-.f:             move.w  (a1),(a2)+              ; the engine's SPR0-3 pointers
-                move.w  4(a1),(a2)+
-                addq.l  #8,a1
-                dbra    d0,.f
-                clr.b   (SB_OURS).l             ; (the copper on the engine's lists)
-                lea.l   (SB_PIC).l,a0           ; no bullets in the pictures
-                moveq   #3*4-1,d0
-.p:             clr.w   (a0)
+; SprInit: DispEnter.  Our sprite data, if SpriteBullets: the slots' lines,
+; SpriteHook given its addresses.
+SprInit:        movem.l d0-d3/a0-a2,-(a7)
+                clr.b   (SB_ON).l
+                clr.w   (SB_NBUL).l
+                clr.b   (SB_USE).l
+                tst.b   (SpriteBullets).l
+                beq.w   .r
+                lea.l   (SprLay).l,a2           ; SPR4-7: the slots before and after
+                moveq   #3,d3
+.s:             movea.l (a2)+,a0                ; before
+                movea.l (a2)+,a1                ; after
+                move.w  (a2)+,d0                ; (odd)
+                bsr.w   SprSlots
+                movea.l a1,a0
+                bsr.w   SprSlots
+                clr.l   (a0)                    ; the end after them
+                clr.l   (a1)                    ; (the first after: the end, for now)
+                dbra    d3,.s
+                lea.l   (SB_RF).l,a0            ; the Force's: before (after: by its
+                moveq   #0,d3                   ;  frames' size, SprForce)
+.sf:            move.w  d3,d0
+                and.w   #1,d0
+                bsr.w   SprSlots
+                lea.l   SB_FREG-SB_SLOTS(a0),a0
+                addq.w  #1,d3
+                cmp.w   #4,d3
+                bcs.b   .sf
+                move.l  #SB_E4+$A4,(SB_AFT+8).l
+                move.l  #SB_E6+$3C,(SB_AFT+12).l
+                clr.w   (SB_FSIZE).l            ; (the Force's copy: to do)
+                clr.l   (SB_FORCE).l
+                move.w  sr,-(a7)                ; SpriteHook's addresses, at once
+                ori.w   #$0700,sr
+                move.l  #SB_E4,(SprE4).l
+                move.l  #SB_E6,(SprE6).l
+                move.w  #SB_STRIDE,(SprStride).l
+                st.b    (SB_ON).l
+                bsr.w   SprIdle                 ; (the copper on SPR4-7's data here)
+                move.w  (a7)+,sr
+                lea.l   (SB_PIC).l,a0           ; no bullets in the pictures (in the
+                moveq   #3*4-1,d0               ;  engine's data: now SpriteHook is off
+.p:             clr.l   (a0)                    ;  it)
                 lea.l   SB_PAIRSIZE(a0),a0
                 dbra    d0,.p
-                movem.l (a7)+,d0/a0-a2
+.r:             movem.l (a7)+,d0-d3/a0-a2
+                rts
+; SprLay: SPR4-7's slots before, after, and whether the odd sprite
+SprLay:         dc.l    SB_R4,SB_E4+$A4
+                dc.w    0
+                dc.l    SB_R4+SB_STRIDE,SB_E4+$A4+SB_STRIDE
+                dc.w    1
+                dc.l    SB_R6,SB_E6+$3C
+                dc.w    0
+                dc.l    SB_R6+SB_STRIDE,SB_E6+$3C+SB_STRIDE
+                dc.w    1
+
+; SprSlots: a0 = SB_K slots: the bullet's lines (d0 = 0: even sprite, planes
+; 0/1; else odd, 2/3), the control words 0.  a0 on past them.
+SprSlots:       movem.l d1/a1,-(a7)
+                lea.l   (BulletSprA).l,a1
+                tst.w   d0
+                beq.b   .a
+                lea.l   (BulletSprB).l,a1
+.a:             moveq   #SB_K-1,d1
+.l:             clr.l   (a0)+
+                move.l  (a1),(a0)+
+                move.l  4(a1),(a0)+
+                move.l  8(a1),(a0)+
+                move.l  12(a1),(a0)+
+                move.l  16(a1),(a0)+
+                move.l  20(a1),(a0)+
+                dbra    d1,.l
+                movem.l (a7)+,d1/a1
                 rts
 
-SprRestore:     movem.l d0-d1/a0,-(a7)
-                moveq   #7,d0
-.c:             bsr.w   SprEngine
+; SprRestore: DispLeave.  SpriteHook back on the engine's addresses, the
+; copper on the engine's lists.
+SprRestore:     movem.l d0-d1/a0-a1,-(a7)
+                tst.b   (SB_ON).l
+                beq.b   .r
+                move.w  sr,-(a7)
+                ori.w   #$0700,sr
+                clr.b   (SB_ON).l
+                move.l  #$490A2,(SprE4).l
+                move.l  #$491F2,(SprE6).l
+                move.w  #$A8,(SprStride).l
+                lea.l   (SprChains).l,a1
+                moveq   #4,d0
+.c:             move.l  (a1)+,d1
+                movea.l d1,a0                   ; (its data: the lists were there - empty
+                clr.l   (a0)                    ;  until SpriteHook's next; the end after)
+                movea.l 12(a1),a0
+                clr.l   (a0)
                 bsr.w   SprSetCop
-                dbra    d0,.c
-                movem.l (a7)+,d0-d1/a0
+                addq.w  #1,d0
+                cmp.w   #8,d0
+                bcs.b   .c
+                moveq   #0,d0                   ; the Force's: the engine's frame
+                lea.l   (SB_FORCE).l,a1
+.f:             move.l  (a1)+,d1
+                beq.b   .n
+                bsr.w   SprSetCop
+.n:             addq.w  #1,d0
+                cmp.w   #4,d0
+                bcs.b   .f
+                move.w  (a7)+,sr
+.r:             movem.l (a7)+,d0-d1/a0-a1
                 rts
+SprChains:      dc.l    $490A2,$4914A,$491F2,$4929A     ; SPR4-7 (the engine's)
+                dc.l    $49146,$491EE,$4922E,$492D6     ; (their ends)
 
-; SprEngine: d0.w = a channel -> d1.l = the engine's list for it.
 ; SprSetCop: d0.w = a channel, d1.l = a list: the copper's pointer.  Uses a0.
-SprEngine:      cmp.w   #4,d0
-                bcc.b   .s
-                lea.l   (SB_FORCE).l,a0
-                move.w  d0,d1
-                lsl.w   #2,d1
-                move.l  (a0,d1.w),d1
-                rts
-.s:             lea.l   (SprChains-16).l,a0
-                move.w  d0,d1
-                lsl.w   #2,d1
-                move.l  (a0,d1.w),d1
-                rts
-SprChains:      dc.l    $490A2,$4914A,$491F2,$4929A     ; SPR4-7 (CopperInt's)
-
 SprSetCop:      cmp.w   #4,d0
                 bcc.b   .s
                 lea.l   (CopForceSprites).l,a0  ; SPR0PTH's value, PTL's 4 on
@@ -504,60 +613,125 @@ SprSetCop:      cmp.w   #4,d0
 
 ; SprPicStart: RenderMid, after Bring: the picture (DrawIdx) has no bullets
 ; yet; its HSTART offset; its line maps made at its first bullet.
-SprPicStart:    movem.l d2/a2,-(a7)
+SprPicStart:    tst.b   (SB_ON).l               ; (the lists are in the engine's data)
+                beq.b   .o
+                movem.l d2/a2,-(a7)
                 bsr.w   SprPicList
                 move.l  a2,(SB_CUR).l
-                clr.w   (a2)                    ; (its pairs: none)
-                clr.w   SB_PAIRSIZE(a2)
-                clr.w   2*SB_PAIRSIZE(a2)
-                clr.w   3*SB_PAIRSIZE(a2)
+                clr.l   (a2)                    ; (its pairs: none)
+                clr.l   SB_PAIRSIZE(a2)
+                clr.l   2*SB_PAIRSIZE(a2)
+                clr.l   3*SB_PAIRSIZE(a2)
                 clr.b   (SB_MAPOK).l
                 move.w  B_CON(a5),d2            ; HSTART: where a blit's first pixel
                 and.w   #15,d2                  ;  shows, $81 + x + the delay, less the
                 add.w   #$80,d2                 ;  sprite's one
                 move.w  d2,(SB_HOFF).l
                 movem.l (a7)+,d2/a2
+.o:             rts
+
+; SprPicList -> a2 = the picture being drawn's bullet list (SB_PIC, DrawIdx).
+; Uses d2.
+SprPicList:     move.w  (DrawIdx).l,d2
+                mulu.w  #SB_PICSIZE,d2
+                lea.l   (SB_PIC).l,a2
+                adda.w  d2,a2
                 rts
 
-; SprMakeMap: a picture's line maps, at its first bullet: the lines taken
-; in each pair by the Force (pairs 0 and 1), the Bits and the ship (2), the
-; ship (3), as the engine's lists have them now; each segment on the
-; screen, SB_MARGIN either side, to whole words.  And the order to try the
-; pairs in: least of the engine's on the screen first (SprMerge copies it).
-SprMakeMap:     movem.l d0-d6/a0-a3,-(a7)
+; SprSpan: d0.w = a pair (0-3) -> d4 = the first line of the engine's in
+; it (VSTART), d5 = the line after its last (VSTOP), from where the engine
+; puts them; 0, 0: none (the Force at x 0, not shown: every bullet after).
+; A Bit not owned as SprBuild puts it, next to the ship.  Uses a0.
+SprSpan:        cmp.w   #2,d0
+                bcc.b   .b
+                cmpi.w  #$60,(ForcePos).l       ; the Force (at x 0: not shown)
+                bcs.b   .none
+                moveq   #0,d5
+                move.b  (ForceAnimLevel).l,d5   ; (its height, as UpdateForce's)
+                lsl.w   #4,d5
+                lea.l   (ForceAnimTable).l,a0
+                move.w  $E(a0,d5.w),d5
+                move.w  (ForceY).l,d4
+                add.w   d4,d5
+                rts
+.b:             move.w  (ShipY).l,d4            ; the ship
+                moveq   #14,d5
+                add.w   d4,d5
+                cmp.w   #3,d0
+                beq.b   .r
+                sub.w   #13,d4                  ; with the Bits (not owned: next to it)
+                add.w   #13,d5
+                btst.b  #0,(BitsFlags).l
+                beq.b   .u
+                move.w  (UpperBitY).l,d4
+.u:             btst.b  #1,(BitsFlags).l
+                beq.b   .r
+                moveq   #12,d5
+                add.w   (LowerBitY).l,d5
+.r:             rts
+.none:          moveq   #0,d4
+                moveq   #0,d5
+                rts
+
+; SprSetV: a0 = a segment of SPR4: its lines d1 .. d2 (VSTOP), in SPR5's too
+SprSetV:        movem.l d1-d3,-(a7)
+                moveq   #1,d3
+.l:             move.b  d1,(a0)
+                move.b  d2,2(a0)
+                andi.b  #$F9,3(a0)
+                btst    #8,d1
+                beq.b   .a
+                bset.b  #2,3(a0)
+.a:             btst    #8,d2
+                beq.b   .b
+                bset.b  #1,3(a0)
+.b:             lea.l   SB_STRIDE(a0),a0
+                dbra    d3,.l
+                lea.l   -2*SB_STRIDE(a0),a0
+                movem.l (a7)+,d1-d3
+                rts
+
+; SprMakeMap: a picture's line maps, at its first bullet: in each pair the
+; lines from the first of the engine's (the Force; the Bits and the ship;
+; the ship) to the last, SB_MARGIN either side, to whole words; and the
+; pairs' tops (SB_TOP).
+SprMakeMap:     movem.l d0/d3-d5/a0-a2,-(a7)
                 st.b    (SB_MAPOK).l
-                lea.l   (SB_MAP).l,a1
-                moveq   #34-1,d0                ; (4 pairs x 34 bytes)
-.c:             clr.l   (a1)+
-                dbra    d0,.c
-                lea.l   (SB_ORDER).l,a3         ; the order: by cost, insertion
-                moveq   #0,d0                   ; channel 0, 2, 4, 6
-.p:             bsr.w   SprEngine
-                movea.l d1,a0
+                lea.l   (SB_MAP+4*34).l,a1      ; (4 pairs x 34 bytes)
+                moveq   #0,d0
+                moveq   #0,d3
+                moveq   #0,d4
+                moveq   #0,d5
+                movea.l d0,a0
+                movea.l d0,a2
+                movem.l d0/d3-d5/a0/a2,-(a1)    ; (6 longs at a time)
+                movem.l d0/d3-d5/a0/a2,-(a1)
+                movem.l d0/d3-d5/a0/a2,-(a1)
+                movem.l d0/d3-d5/a0/a2,-(a1)
+                movem.l d0/d3-d5/a0/a2,-(a1)
+                movem.l d0/d3/d4/d5,-(a1)       ; (34)
                 lea.l   (SB_MAP).l,a2
+                moveq   #0,d0
+.p:             bsr.w   SprSpan
                 move.w  d0,d3
-                lsr.w   #1,d3
-                mulu.w  #34,d3
-                adda.w  d3,a2                   ; a2 = the pair's line map
-                moveq   #0,d6                   ; d6 = its lines on the screen
-                moveq   #7,d3                   ; (no more segments than that)
-.s:             tst.l   (a0)
-                beq.b   .n
-                bsr.w   SprSeg                  ; d4, d5 = its lines
-                move.w  d5,d1                   ; (on past them)
-                sub.w   d4,d1
-                lsl.w   #2,d1
-                lea.l   4(a0,d1.w),a0
-                cmp.w   #$2C+VIEW_LINES,d4      ; (off the screen: nothing in the way)
-                bcc.b   .t
-                cmp.w   #$2C,d5
-                bls.b   .t
-                add.w   d5,d6
-                sub.w   d4,d6
+                add.w   d3,d3
+                lea.l   (SB_TOP).l,a1
+                move.w  d4,(a1,d3.w)
+                cmp.w   #2,d0                   ; (the Force not copied: none in its
+                bcc.b   .e                      ;  pairs - every line taken)
+                tst.w   (SB_FSIZE).l
+                bne.b   .e
+                moveq   #0,d4
+                move.w  #255,d5
+                bra.b   .hi
+.e:             tst.w   d4
+                beq.b   .n                      ; (none: nothing in the way)
                 sub.w   #SB_MARGIN,d4           ; whole words, with a margin
                 bpl.b   .lo
                 moveq   #0,d4
-.lo:            add.w   #SB_MARGIN,d5
+.lo:            cmp.w   #255,d4
+                bgt.b   .n
+                add.w   #SB_MARGIN,d5
                 cmp.w   #255,d5
                 ble.b   .hi
                 move.w  #255,d5
@@ -568,72 +742,39 @@ SprMakeMap:     movem.l d0-d6/a0-a3,-(a7)
                 lea.l   (a2,d4.w),a1
 .fill:          move.w  #-1,(a1)+
                 dbra    d5,.fill
-.t:             dbra    d3,.s
-.n:             move.w  d0,d4                   ; its entry, in pair order (sorted below),
-                lsr.w   #1,d4                   ;  and its cost on the stack
-                mulu.w  #SB_PAIRSIZE,d4         ; (its list's offset in a picture's)
-                move.l  a2,(a3)+
-                move.w  d4,(a3)+
-                move.w  d6,-(a7)
-                addq.w  #2,d0
-                cmp.w   #8,d0
-                bcs.w   .p
-                moveq   #3,d0                   ; sorted by cost: three passes of a
-                                                ;  bubble sort (the costs: 6(a7) pair 0's
-                                                ;  .. (a7) pair 3's, in the entries' order)
-.pass:          moveq   #2,d1
-                lea.l   (SB_ORDER).l,a1
-                lea.l   6(a7),a2                ; a2 = pair 0's cost; next is -2(a2)
-.cmp:           move.w  (a2),d2
-                cmp.w   -2(a2),d2
-                bls.b   .ok                     ; (stable: ties keep their order)
-                move.w  -2(a2),(a2)             ; swap the costs and the entries
-                move.w  d2,-2(a2)
-                move.l  (a1),d3
-                move.l  6(a1),(a1)
-                move.l  d3,6(a1)
-                move.w  4(a1),d3
-                move.w  10(a1),4(a1)
-                move.w  d3,10(a1)
-.ok:            subq.l  #2,a2
-                addq.l  #6,a1
-                dbra    d1,.cmp
-                subq.w  #1,d0
-                bne.b   .pass
-                addq.l  #8,a7
-                movem.l (a7)+,d0-d6/a0-a3
+.n:             lea.l   34(a2),a2
+                addq.w  #1,d0
+                cmp.w   #4,d0
+                bcs.b   .p
+                movem.l (a7)+,d0/d3-d5/a0-a2
                 rts
-
-; SprPicList -> a2 = the picture being drawn's bullet list (SB_PIC, DrawIdx).
-; Uses d2.
-SprPicList:     move.w  (DrawIdx).l,d2
-                mulu.w  #SB_PICSIZE,d2
-                lea.l   (SB_PIC).l,a2
-                adda.w  d2,a2
-                rts
-
-; SprSeg: a0 = a segment's control words -> d4 = VSTART, d5 = VSTOP
-SprSeg:         move.b  (a0),d4                 ; SPRxPOS's high byte, CTL's bit 2
-                and.w   #$FF,d4
-                btst.b  #2,3(a0)
-                beq.b   .v
-                bset    #8,d4
-.v:             move.b  2(a0),d5                ; SPRxCTL's high byte, its bit 1
-                and.w   #$FF,d5
-                btst.b  #1,3(a0)
-                beq.b   .w
-                bset    #8,d5
-.w:             cmp.w   d4,d5                   ; (none: as if one line, at its start)
-                bhi.b   .r
-                move.w  d4,d5
-.r:             rts
 
 ; SprBullet: RenderMid, an enemy bullet at d0 (x, the buffer's pixels from
 ; the fetch, as for its blit), d3 (the screen's line): onto this picture's
 ; sprite bullets if a pair has its lines free (VSTART - 1 .. VSTOP: eight
-; bits, in two words of a pair's line map), the pairs in SB_ORDER's order;
-; into the pair's list by line.  Z set: taken (not blitted).  Uses d1, d2,
-; d4, d5, d7, a2, a3 (RenderMid sets them after).
+; bits, in two words of a pair's line map) and a slot on that side of the
+; engine's; into the pair's list by line.  Z set: taken (not blitted).
+; Uses d1, d2, d4, d5, d7, a2, a3 (RenderMid sets them after).
+SPRTRY          macro                           ; (pair \1)
+                move.l  34*\1(a3,d7.w),d4       ; its lines free?
+                and.l   d5,d4
+                bne.b   .n\1
+                cmp.w   (SB_TOP+2*\1).l,d1      ; a slot on its side?
+                bcc.b   .a\1
+                cmpi.w  #SB_K,\1*SB_PAIRSIZE+2(a2)
+                bcs.b   .b\1
+                bra.b   .n\1
+.a\1:           move.w  \1*SB_PAIRSIZE(a2),d4
+                sub.w   \1*SB_PAIRSIZE+2(a2),d4
+                cmp.w   #SB_K,d4
+                bcs.b   .t\1
+                bra.b   .n\1
+.b\1:           addq.w  #1,\1*SB_PAIRSIZE+2(a2)
+.t\1:           or.l    d5,34*\1(a3,d7.w)
+                lea.l   \1*SB_PAIRSIZE(a2),a2
+                bra.w   .take
+.n\1:
+                endm
 SprBullet:      move.w  d3,d1
                 addq.w  #4,d1                   ; rows 4-9: lines d1 .. d1 + 5
                 bmi.w   .no                     ; (cut at the top or the bottom: a BOB)
@@ -647,217 +788,322 @@ SprBullet:      move.w  d3,d1
                 tst.b   (SB_MAPOK).l
                 bne.b   .m
                 bsr.w   SprMakeMap
-.m:             movem.l d3/a1,-(a7)
-                movea.l (SB_CUR).l,a2           ; a2 = the picture's pairs
+.m:             movea.l (SB_CUR).l,a2           ; a2 = the picture's pairs
                 move.w  d1,d7                   ; the lines' word and mask
                 subq.w  #1,d7
                 moveq   #15,d4
                 and.w   d7,d4
-                lsl.w   #2,d4
-                lea.l   (SprMasks).l,a3
-                move.l  (a3,d4.w),d5
+                move.l  #$FF000000,d5           ; (VSTART - 1 .. VSTOP)
+                lsr.l   d4,d5
                 lsr.w   #4,d7
                 add.w   d7,d7                   ; d7 = the word's byte in a map
-                lea.l   (SB_ORDER).l,a3
-                rept    4                       ; (each pair, in the order)
-                movea.l (a3)+,a1
-                move.w  (a3)+,d4
-                cmpi.w  #SB_PAIRMAX,(a2,d4.w)
-                bcc.b   *+10                    ; (a full pair: the next)
-                move.l  (a1,d7.w),d3
-                and.l   d5,d3
-                beq.b   .take
-                endr
-                movem.l (a7)+,d3/a1
+                lea.l   (SB_MAP).l,a3
+                SPRTRY  0
+                SPRTRY  1
+                SPRTRY  2
+                SPRTRY  3
 .no:            moveq   #1,d4                   ; (Z clear)
                 rts
-.take:          or.l    d5,(a1,d7.w)
-                lea.l   (a2,d4.w),a1            ; the pair's list: in by its line
-                move.w  (a1),d4
-                addq.w  #1,(a1)+
+.take:          move.w  d1,d5                   ; its control words: SPRxPOS
+                lsl.w   #8,d5                   ;  (VSTART, HSTART >> 1)
+                move.w  d2,d7
+                lsr.w   #1,d7
+                move.b  d7,d5
+                move.w  d1,d7                   ;  and SPRxCTL (VSTOP, HSTART's bit 0)
+                addq.w  #6,d7
+                lsl.w   #8,d7
+                btst    #0,d2
+                beq.b   .c
+                addq.w  #1,d7
+.c:             move.w  (a2),d4                 ; in by its line (SPRxPOS's order)
+                addq.w  #1,(a2)
+                addq.l  #4,a2
                 lsl.w   #2,d4
-                adda.w  d4,a1                   ; a1 = past the last
+                adda.w  d4,a2                   ; a2 = past the last
 .ins:           tst.w   d4
                 beq.b   .put
-                cmp.w   -2(a1),d1               ; the one before lower down: on one
-                bge.b   .put
-                move.l  -4(a1),(a1)
-                subq.l  #4,a1
+                cmp.w   -4(a2),d5               ; the one before lower down: on one
+                bcc.b   .put
+                move.l  -4(a2),(a2)
+                subq.l  #4,a2
                 subq.w  #4,d4
                 bra.b   .ins
-.put:           move.w  d2,(a1)+
-                move.w  d1,(a1)
-                movem.l (a7)+,d3/a1
+.put:           move.w  d5,(a2)+
+                move.w  d7,(a2)
                 moveq   #0,d4                   ; (Z set)
                 rts
 
-SprMasks:       dc.l    $FF000000,$7F800000,$3FC00000,$1FE00000
-                dc.l    $0FF00000,$07F80000,$03FC0000,$01FE0000
-                dc.l    $00FF0000,$007F8000,$003FC000,$001FE000
-                dc.l    $000FF000,$0007F800,$0003FC00,$0001FE00
-
-; SprBuild: CopperInt, every frame in play (after the flip): the shown
-; picture's bullets merged into the pairs' lists.  All registers free.
-SprBuild:       tst.b   (Flip50Hz).l            ; (DispLeave going on)
+; SprBuild: CopperInt's end, every frame in play (SpriteHook): the Bits not
+; owned next to the ship; the Force's frame; the shown picture's bullets
+; into their slots.  All registers free.
+SprBuild:       tst.b   (SB_ON).l
+                beq.w   .r
+                tst.b   (Flip50Hz).l            ; (DispLeave going on)
                 beq.w   .r
                 move.w  (ShowIdx).l,d0          ; the picture on the screen: bullets?
                 mulu.w  #SB_PICSIZE,d0
                 lea.l   (SB_PIC).l,a3
-                adda.w  d0,a3
-                tst.b   (SpriteBullets).l
-                beq.b   .none
-                move.w  (a3),d0                 ; (its four pairs' counts)
+                adda.w  d0,a3                   ; a3 = its pairs' lists
+                move.w  (a3),d0
                 or.w    SB_PAIRSIZE(a3),d0
                 or.w    2*SB_PAIRSIZE(a3),d0
                 or.w    3*SB_PAIRSIZE(a3),d0
                 bne.b   .on
-.none:          tst.b   (SB_OURS).l             ; none: the engine's lists (nothing to do
-                beq.w   .r                      ;  if the copper has them already)
-                bsr.b   .force
-                clr.b   (SB_OURS).l
-                bra.w   SprRestore
+                tst.b   (SB_OURS).l             ; none: the engine's alone (nothing to
+                beq.w   .r                      ;  do if so already)
+                bra.w   SprIdle
 .on:            st.b    (SB_OURS).l
-                bsr.b   .force
-                bra.b   .go
-.force:         lea.l   (CopForceSprites).l,a1  ; the engine's Force pointers, unless
-                lea.l   (SB_FORCE).l,a2         ;  ours from the last frame (UpdateForce
-                moveq   #3,d7                   ;  sets them when its frame changes)
-.f:             move.w  (a1),d0
-                swap    d0
-                move.w  4(a1),d0
-                cmp.l   #SB_LISTS,d0
-                bcs.b   .eng
-                cmp.l   #SB_LISTS_END,d0
-                bcs.b   .ours
-.eng:           move.l  d0,(a2)
-.ours:          addq.l  #4,a2
-                addq.l  #8,a1
-                dbra    d7,.f
-                rts
-.go:            lea.l   (SB_LISTS).l,a4         ; a4 = where the lists go
+                move.w  (ShipY).l,d3            ; Bits not owned: next to the ship
+                btst.b  #0,(BitsFlags).l
+                bne.b   .ub
+                move.w  d3,d1
+                sub.w   #13,d1
+                move.w  d3,d2
+                subq.w  #1,d2
+                lea.l   (SB_E4).l,a0
+                bsr.w   SprSetV
+.ub:            btst.b  #1,(BitsFlags).l
+                bne.b   .lb
+                move.w  d3,d1
+                add.w   #15,d1
+                moveq   #12,d2
+                add.w   d1,d2
+                lea.l   (SB_E4+$70).l,a0
+                bsr.w   SprSetV
+.lb:            bsr.w   SprForce
+                lea.l   (SprPairs).l,a4
                 moveq   #0,d7                   ; d7 = the pair
-.pair:          movea.l a3,a2                   ; its list (by line already)
-                move.w  (a2)+,d6
+.pair:          movea.l (a4)+,a0                ; a0 = its even sprite's first slot
+                moveq   #0,d1
+                move.w  (a4)+,d1                ; d1 = its odd sprite's, less it
+                movea.l (a4)+,a1                ; a1 = its copper pointers
+                cmp.w   #2,d7                   ; (the Force not copied: the engine's
+                bcc.b   .go                     ;  frame)
+                tst.w   (SB_FSIZE).l
+                bne.b   .go
                 move.w  d7,d0
-                add.w   d0,d0                   ; the even channel
-                tst.w   d6
-                bne.b   .merge
-                bsr.w   SprEngine               ; none: the engine's lists
-                bsr.w   SprSetCop
-                addq.w  #1,d0
-                bsr.w   SprEngine
-                bsr.w   SprSetCop
-                bra.b   .np
-.merge:         moveq   #0,d4                   ; even: no ATTACH, its planes 0/1
-                lea.l   (BulletSprA).l,a1
-                bsr.w   SprMerge
-                addq.w  #1,d0
-                move.w  #$80,d4                 ; odd: ATTACH, planes 2/3
-                lea.l   (BulletSprB).l,a1
-                bsr.w   SprMerge
-.np:            lea.l   SB_PAIRSIZE(a3),a3
+                lsl.w   #3,d0
+                lea.l   (SB_FORCE).l,a0
+                move.l  4(a0,d0.w),d2
+                movea.l (a0,d0.w),a0
+                move.l  a0,d0
+                bra.b   .cp2
+.go:            lea.l   4(a3),a2                ; a2 = its bullets (by line)
+                move.w  (a3),d6
+                bne.b   .some
+                moveq   #0,d3                   ; none: the copper on the engine's, the
+                lea.l   SB_SLOTS(a0),a0         ;  first slot after it the end
+                bra.b   .cop
+.some:          move.w  d7,d0
+                bsr.w   SprSpan                 ; d4 = its top, d5 its bottom (uses a0)
+                movea.l -10(a4),a0
+                move.w  2(a3),d3                ; d3 = those before the engine's
+                sub.w   d3,d6                   ; d6 = those after
+                move.w  d3,d0
+                lsl.w   #2,d0
+                lea.l   (a2,d0.w),a5            ; a5 = the first after
+                tst.w   d4
+                bne.b   .sh
+                movea.l a2,a5                   ; (none of the engine's: all after, the
+                add.w   d3,d6                   ;  copper on the slots after it)
+                moveq   #0,d3
+                move.w  d7,d0
+                lsl.w   #2,d0
+                lea.l   (SB_AFT).l,a0
+                movea.l (a0,d0.w),a0
+                bra.b   .cop
+.sh:            tst.w   d3                      ; those before that have come to
+                beq.b   .k                      ;  overlap: left out (the last)
+                move.w  d4,d2
+                subq.w  #7,d2                   ; (VSTART + 6 before the top)
+                cmp.w   #255,d2
+                bhi.b   .k
+.dr:            cmp.b   -4(a2,d0.w),d2          ; (SPRxPOS's high byte: VSTART)
+                bcc.b   .k
+                subq.w  #4,d0
+                subq.w  #1,d3
+                bne.b   .dr
+.k:             moveq   #SB_K,d0                ; the first slot used
+                sub.w   d3,d0
+                move.w  d0,d2                   ; (x 28)
+                lsl.w   #5,d0
+                lsl.w   #2,d2
+                sub.w   d2,d0
+                adda.w  d0,a0
+.cop:           move.l  a0,d0                   ; the copper: the pair's two pointers
+                move.l  a0,d2
+                add.l   d1,d2
+.cp2:           move.w  d0,4(a1)
+                swap    d0
+                move.w  d0,(a1)
+                move.w  d2,12(a1)
+                swap    d2
+                move.w  d2,8(a1)
+                cmp.w   #2,d7
+                bcc.b   .wr
+                tst.w   (SB_FSIZE).l
+                beq.b   .full
+.wr:            bra.b   .wb                     ; those before: their control words
+.lw:            move.l  (a2)+,d0
+                move.l  d0,(a0)
+                bset    #7,d0                   ; (the odd: ATTACH)
+                move.l  d0,(a0,d1.w)
+                lea.l   SB_SLOT(a0),a0
+.wb:            dbra    d3,.lw
+                move.w  d7,d0                   ; after: past those that overlap
+                lsl.w   #2,d0
+                lea.l   (SB_AFT).l,a0
+                movea.l (a0,d0.w),a0
+                moveq   #SB_K,d3                ; (d3: slots left)
+                movea.l a5,a2
+                cmp.w   #255,d5                 ; (its bottom past the bullets' lines)
+                bls.b   .wa
+                move.w  #255,d5
+                bra.b   .wa
+.la:            cmp.b   (a2),d5                 ; (SPRxPOS's high byte: VSTART)
+                bcc.b   .skip
+                tst.w   d3
+                beq.b   .full
+                subq.w  #1,d3
+                move.l  (a2)+,d0
+                move.l  d0,(a0)
+                bset    #7,d0
+                move.l  d0,(a0,d1.w)
+                lea.l   SB_SLOT(a0),a0
+                bra.b   .wa
+.skip:          addq.l  #4,a2
+.wa:            dbra    d6,.la
+                tst.w   d3
+                beq.b   .full
+                clr.l   (a0)                    ; the first unused: the end
+                clr.l   (a0,d1.w)
+.full:          lea.l   SB_PAIRSIZE(a3),a3
                 addq.w  #1,d7
                 cmp.w   #4,d7
-                bcs.b   .pair
+                bcs.w   .pair
 .r:             rts
+; SprPairs: each pair's even sprite's first slot, its odd sprite's offset,
+; its copper pointers (SPRxPTH's value; PTL's 4 on; the odd's 8 on)
+SprPairs:       dc.l    SB_RF
+                dc.w    SB_FREG
+                dc.l    CopForceSprites
+                dc.l    SB_RF+2*SB_FREG
+                dc.w    SB_FREG
+                dc.l    CopForceSprites+16
+                dc.l    SB_R4
+                dc.w    SB_STRIDE
+                dc.l    CopSpr4+2
+                dc.l    SB_R6
+                dc.w    SB_STRIDE
+                dc.l    CopSpr4+2+16
 
-; SprMerge: channel d0, its engine list and the d6 bullets at a2 (HSTART,
-; VSTART, by line) into a4 (on past it); the copper pointed at it.  d4 =
-; $80 for the odd one (ATTACH), a1 = the bullet's data for the channel.  A
-; bullet that doesn't fit (a line either side; past the space) is left out;
-; an engine segment off the screen (a parked Bit, no Force) or out of order
-; too.  Keeps d0, d4, d6, d7, a1-a3.
-SprMerge:       movem.l d0/d6-d7/a2-a3,-(a7)
-                move.l  a4,d1
+; SprIdle: no bullets shown: the copper on the engine's alone - SPR4-7 its
+; data here, the slots after it the end; the Force's frames where they are.
+SprIdle:        movem.l d0-d1/a0-a1,-(a7)
+                clr.b   (SB_OURS).l
+                lea.l   (SprIdles).l,a1
+                moveq   #4,d0
+.c:             move.l  (a1)+,d1                ; its data
                 bsr.w   SprSetCop
-                bsr.w   SprEngine
-                movea.l d1,a0                   ; a0 = the engine's list
-                moveq   #0,d7                   ; d7 = the last line used (+1);
-                swap    d7                      ;  its high word: segments, at most 31
-.l:             add.l   #$10000,d7
-                cmp.l   #$200000,d7
-                bcc.w   .end
-                move.w  #$7FFF,d2               ; d2/d3 = the engine's next segment
-                tst.l   (a0)
-                beq.b   .ne
-                moveq   #0,d2
-                move.b  (a0),d2                 ; VSTART: SPRxPOS's high byte, CTL's bit 2
-                move.w  2(a0),d0
-                moveq   #0,d3
-                move.b  2(a0),d3                ; VSTOP: CTL's high byte, its bit 1
-                btst    #2,d0
-                beq.b   .v1
-                bset    #8,d2
-.v1:            btst    #1,d0
-                beq.b   .v2
-                bset    #8,d3
-.v2:            cmp.w   d2,d3                   ; (none: as if no lines)
-                bhi.b   .ne
-                move.w  d2,d3
-.ne:            tst.w   d6
-                beq.b   .eng
-                move.w  2(a2),d1                ; the next bullet's VSTART
-                cmp.w   d2,d1
-                bcc.b   .eng                    ; (the engine's first)
-                subq.w  #1,d6
-                addq.l  #4,a2
-                cmp.w   d7,d1                   ; a line after the last, and before
-                bls.b   .l                      ;  the engine's next
-                move.w  d1,d5
-                addq.w  #6,d5
-                cmp.w   d2,d5
-                bcc.b   .l
-                cmpa.l  #SB_LISTS_END-64,a4
-                bcc.b   .l
-                move.w  d1,d0                   ; SPRxPOS: VSTART, HSTART >> 1
-                lsl.w   #8,d0
-                move.w  -4(a2),d3
-                lsr.w   #1,d3
-                move.b  d3,d0
-                move.w  d0,(a4)+
-                move.w  d5,d0                   ; SPRxCTL: VSTOP, HSTART's bit 0, ATTACH
-                lsl.w   #8,d0
-                or.w    d4,d0
-                btst    #0,-3(a2)
-                beq.b   .c
-                bset    #0,d0
-.c:             move.w  d0,(a4)+
-                move.l  (a1),(a4)+
-                move.l  4(a1),(a4)+
-                move.l  8(a1),(a4)+
-                move.l  12(a1),(a4)+
-                move.l  16(a1),(a4)+
-                move.l  20(a1),(a4)+
-                move.w  d5,d7
-                bra.w   .l
-.eng:           cmp.w   #$7FFF,d2
-                beq.b   .end
-                move.w  d3,d5                   ; its lines' longs
-                sub.w   d2,d5
-                cmp.w   #$2C+VIEW_LINES,d2      ; (off the screen - a parked Bit, no
-                bcc.b   .skip                   ;  Force - or out of order: left out)
-                cmp.w   #$2C,d3
-                bls.b   .skip
-                cmp.w   d7,d2
-                bls.b   .skip
-                cmpa.l  #SB_LISTS_END-64,a4
-                bcc.b   .skip
-                move.l  (a0)+,(a4)+             ; control, then the lines
-                lsr.w   #1,d5                   ; (two a turn)
-                bcc.b   .cp1
-                move.l  (a0)+,(a4)+
-.cp1:           subq.w  #1,d5
-                bmi.b   .done
+                movea.l d1,a0
+                adda.w  (a1)+,a0
+                clr.l   (a0)                    ; the end after it
+                addq.w  #1,d0
+                cmp.w   #8,d0
+                bcs.b   .c
+                moveq   #0,d0                   ; the Force's: the engine's frame
+                lea.l   (SB_FORCE).l,a1
+.f:             move.l  (a1)+,d1
+                beq.b   .n
+                bsr.w   SprSetCop
+.n:             addq.w  #1,d0
+                cmp.w   #4,d0
+                bcs.b   .f
+                movem.l (a7)+,d0-d1/a0-a1
+                rts
+SprIdles:       dc.l    SB_E4
+                dc.w    $A4
+                dc.l    SB_E4+SB_STRIDE
+                dc.w    $A4
+                dc.l    SB_E6
+                dc.w    $3C
+                dc.l    SB_E6+SB_STRIDE
+                dc.w    $3C
+
+; SprForce: SprBuild (keeps a3).  The engine's Force pointers (UpdateForce sets them
+; when its frame changes) kept in SB_FORCE; that frame's four sprites copied
+; after their slots (their lines when the frame changed, else their control
+; words, which UpdateForce writes each frame) - and when its size changes
+; (its level), the slots after them made again.
+SprForce:       lea.l   (CopForceSprites).l,a1
+                move.w  (a1),d0
+                swap    d0
+                move.w  4(a1),d0
+                cmp.l   #SPRBUF,d0              ; (ours: no change)
+                bcs.b   .new
+                cmp.l   #SB_REND,d0
+                bcs.b   .old
+.new:           lea.l   (SB_FORCE).l,a2
+                moveq   #3,d1
+.g:             move.w  (a1),d0
+                swap    d0
+                move.w  4(a1),d0
+                move.l  d0,(a2)+
+                addq.l  #8,a1
+                dbra    d1,.g
+                st.b    (SB_FCOPY).l
+.old:           lea.l   (SB_FORCE).l,a2
+                move.l  4(a2),d2
+                sub.l   (a2),d2                 ; d2 = a sprite's size
+                cmp.w   (SB_FSIZE).l,d2
+                beq.b   .same
+                clr.w   (SB_FSIZE).l
+                cmp.l   #8+22*4,d2              ; (not a frame we have the space for:
+                bhi.w   .r                      ;  not copied, the engine's shown)
+                cmp.l   #8+4,d2
+                bcs.w   .r
+                move.w  d2,(SB_FSIZE).l
+                st.b    (SB_FCOPY).l
+                lea.l   (SB_RF+SB_SLOTS-4).l,a0 ; the slots after: past its lines
+                adda.w  d2,a0
+                moveq   #3,d3
+.af:            move.w  d3,d0                   ; (SPR0 d3 3: even)
+                not.w   d0
+                and.w   #1,d0
+                bsr.w   SprSlots
+                clr.l   (a0)                    ; the end after them
+                lea.l   -SB_SLOTS(a0),a1
+                clr.l   (a1)                    ; (and for now after the frame)
+                lea.l   SB_FREG-SB_SLOTS(a0),a0
+                dbra    d3,.af
+                lea.l   (SB_RF+SB_SLOTS-4).l,a0
+                adda.w  d2,a0
+                move.l  a0,(SB_AFT).l
+                lea.l   2*SB_FREG(a0),a0
+                move.l  a0,(SB_AFT+4).l
+.same:          cmpi.w  #$60,(ForcePos).l       ; (not shown, x 0: not needed - the
+                bcc.b   .sh                     ;  copper past it; the whole frame when
+                st.b    (SB_FCOPY).l            ;  it is shown again)
+                rts
+.sh:            lea.l   (SB_RF+SB_SLOTS).l,a1   ; a1 = SPR0's copy
+                moveq   #3,d3
+                tst.b   (SB_FCOPY).l
+                bne.b   .whole
+.ct:            movea.l (a2)+,a0                ; the control words only
+                move.l  (a0),(a1)
+                lea.l   SB_FREG(a1),a1
+                dbra    d3,.ct
+.r:             rts
+.whole:         clr.b   (SB_FCOPY).l
+                lsr.w   #2,d2
+                subq.w  #2,d2                   ; d2 = its longs less the end, - 1
+.w:             movea.l (a2)+,a0
+                movea.l a1,a4
+                move.w  d2,d1
 .cp:            move.l  (a0)+,(a4)+
-                move.l  (a0)+,(a4)+
-                dbra    d5,.cp
-.done:          move.w  d3,d7
-                bra.w   .l
-.skip:          lsl.w   #2,d5
-                lea.l   4(a0,d5.w),a0
-                bra.w   .l
-.end:           clr.l   (a4)+                   ; the end
-                movem.l (a7)+,d0/d6-d7/a2-a3
+                dbra    d1,.cp
+                lea.l   SB_FREG(a1),a1
+                dbra    d3,.w
                 rts
 
 ; An enemy bullet's rows 4-9 as sprite data: planes 0/1 (the even sprite),
@@ -1346,7 +1592,7 @@ DispFrameDone:
                 beq.w   .again
                 clr.b   (TickPending).l
                 clr.b   (SB_USE).l              ; its bullets as sprites? (the option, and
-                tst.b   (SpriteBullets).l       ;  enough of them)
+                tst.b   (SB_ON).l               ;  enough of them)
                 beq.b   .su
                 cmpi.w  #SB_FROM,(SB_NBUL).l
                 scc     (SB_USE).l

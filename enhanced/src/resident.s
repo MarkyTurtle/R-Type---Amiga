@@ -251,15 +251,81 @@ InsertHook:
 PoolSpare:      ds.b    $3E                     ; (an object: $3E bytes)
                 even
 
-; SpriteHook: CopperInt's end (jumped to): in play, the enemy bullets of the
-; picture on the screen into the sprite channels (DJ_SPRITES), then its
-; movem and rte.
+;==============================================================================
+; SpriteHook: CopperInt after UpdateForce (jumped to): the rest of it, as the
+; original has it, but at the addresses in SprE4, SprE6 and SprStride: the
+; original's ($490A2, $491F2, $A8), or in play with the bullet sprites the
+; scroller's, where its bullets' slots are before and after them.  Then in
+; play the shown picture's bullets into the sprites (DJ_SPRITES); then the
+; interrupt's movem and rte.
+;   SprE4: upper Bit, +$34 ship's left half, +$70 lower Bit  (SPR4/5)
+;   SprE6: ship's right half                                 (SPR6/7)
+; The attached partner of each (SPR5, SPR7) is SprStride bytes further on.
+;==============================================================================
 SpriteHook:
+                movea.l (SprE4).l,a3
+                move.w  (SprStride).l,d6
+                movea.l a3,a0                       ; upper Bit into SPR4/5 (13 longs)
+                movea.l (UpperBitFrame).l,a1
+                moveq   #$C,d3
+                bsr.w   .copy
+                lea.l   $34(a3),a0                  ; ship left half, chained below it
+                movea.l (ShipSpriteFrame).l,a1
+                moveq   #$E,d3
+                bsr.w   .copy
+                movea.l (SprE6).l,a0                ; ship right half into SPR6/7
+                bsr.w   .copy
+                lea.l   $70(a3),a0                  ; lower Bit, chained in SPR4/5
+                movea.l (LowerBitFrame).l,a1
+                moveq   #$C,d3
+                bsr.w   .copy
+                move.w  d6,d3                       ; now the positions (SetSprite: the
+                movea.l a3,a0                       ;  partner d3 bytes on)
+                movem.w (UpperBitPos).l,d0-d1
+                moveq   #12,d2
+                jsr     (SetSprite).l
+                lea.l   $34(a3),a0
+                movem.w (ShipX).l,d0-d1
+                tst.b   (ShipAlive).l               ; while respawning the ship blinks:
+                bne.b   .s
+                btst.b  #$1,(VblCountLoByte).l      ; every other 2 VBLs ...
+                beq.b   .s
+                moveq   #95,d0                      ; ... it is put off-screen
+.s:             moveq   #14,d2
+                jsr     (SetSprite).l
+                add.w   #$10,d0                     ; right half 16 pixels on
+                movea.l (SprE6).l,a0
+                jsr     (SetSprite).l
+                sub.w   #$6F,d0                     ; ship x in game coordinates
+                beq.b   .p
+                sub.w   #$C,d1
+                movem.w d0-d1,(ShipPos).l           ; -> ShipPos for the game and levels
+.p:             lea.l   $70(a3),a0
+                movem.w (LowerBitPos).l,d0-d1
+                moveq   #12,d2
+                jsr     (SetSprite).l
                 tst.b   (DispMode).l
                 beq.b   .o
                 jsr     (DJ_SPRITES).l
 .o:             movem.l (a7)+,d0-d7/a0-a6
                 rte
+; (CopySprite's: d3+1 longs for each sprite of the pair, a1 on past each's
+; end long; the odd one d6 bytes on)
+.copy:          movea.l a0,a2
+                move.w  d3,d2
+.c1:            move.l  (a1)+,(a2)+
+                dbra    d2,.c1
+                addq.l  #4,a1
+                lea.l   (a0,d6.w),a2
+                move.w  d3,d2
+.c2:            move.l  (a1)+,(a2)+
+                dbra    d2,.c2
+                addq.l  #4,a1
+                rts
+
+SprE4:          dc.l    $490A2
+SprE6:          dc.l    $491F2
+SprStride:      dc.w    $A8
 
 ; SpriteBullets: the enemy bullets as hardware sprites in play (the options
 ; page; on unless it is turned off).
