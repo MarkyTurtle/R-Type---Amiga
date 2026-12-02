@@ -243,7 +243,7 @@ DispEnter:
 
 ; DispLeave: from any other ClearPlayfield: the original's layout again.
 DispLeave:
-                movem.l d0/a0-a1,-(a7)
+                movem.l d0-d2/a0-a1,-(a7)
                 clr.b   (Flip50Hz).l
                 ifd     RASTER
                 lea.l   (CopperList).l,a0       ; (the copper's COLOR00 write back)
@@ -262,7 +262,20 @@ DispLeave:
                 bne.b   .a
                 move.l  #SCREEN_B,d0
 .a:             move.l  d0,(DrawBuffer).l
-                movem.l (a7)+,d0/a0-a1
+                lea.l   ($48BBA).l,a0           ; and the copper on the other screen, as
+                move.w  (FineScrollY).l,d0      ;  SetBitplanes points it (the text screens
+                lsl.w   #2,d0                   ;  that follow type into the screens at once,
+                move.l  (a0,d0.w),d0            ;  and the ending never flips: without this
+                add.l   #$3C8C0,d0              ;  the copper still showed the scroller's
+                tst.b   (BufferToggle).l        ;  last buffer)
+                bne.b   .b
+                add.l   #$2EBC0-$3C8C0,d0
+.b:             lea.l   (CopBplPtrs).l,a0
+                moveq   #3,d1
+                moveq   #52,d2
+                jsr     (SetCopperPtrs).l
+                move.w  (ScrollBplcon1).l,(CopBplcon1).l
+                movem.l (a7)+,d0-d2/a0-a1
                 rts
 
 ; FindModulos -> a0, a1 = the copper list's BPL1MOD and BPL2MOD values (the

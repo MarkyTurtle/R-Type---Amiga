@@ -6,7 +6,8 @@ stage is cleared (its text screen in the original's layout, then the next level 
 At every vertical blank it checks that the copper's bitplane modulo is the one for the layout
 in use ($80 while DispMode is set, $A8 otherwise), that the copper list jumps to the
 scroller's detour only then, that the shown bitplanes are in the buffers
-of that layout, and that the frames keep coming; it prints the screens it went through.
+of that layout (in the original's, the screen not being drawn into), and that the frames
+keep coming; it prints the screens it went through.
 
     python3 enhanced/tools/playthrough.py [level [clear-at-VBL]] [--vbls N] [-v]
 """
@@ -31,6 +32,7 @@ def run(n, vbls, complete_at=None):
         k += 4
     waitaddr = k                                # (the scroller's jump to its copper detour)
     seen, problems = [], []
+    odd_bpl = 0
     odd_copper = 0
     last_flip, last_state = 0, None
     for v in range(vbls):
@@ -69,6 +71,17 @@ def run(n, vbls, complete_at=None):
             odd_copper = 0
         if mode and mc.flips and not shown_ok(bpl, mc.mem.r8(g['Level'])):
             problems.append('VBL %d: the scroller shows $%X' % (v, bpl))
+        if not mode and mc.flips:
+            # the original's layout: one of its two screens, not the one being drawn into
+            # (DispLeave sets the copper as SetBitplanes would: the text screens type at once)
+            scr = 0x2D1BA if bpl < 0x3AEBA else 0x3AEBA
+            if not (0x2D1BA <= bpl < 0x3AEBA + 0xDD00) or scr == mc.mem.r32(g['DrawBuffer']):
+                odd_bpl += 1
+                if odd_bpl > 1:
+                    problems.append('VBL %d: in the original layout the copper shows $%X (drawing into $%X)'
+                                    % (v, bpl, mc.mem.r32(g['DrawBuffer'])))
+            else:
+                odd_bpl = 0
         if mc.flips and mc.flips[-1] > last_flip:
             last_flip = mc.flips[-1]
         elif mode and mc.t - last_flip > 400 * 142102:     # (the death waits ~100)
