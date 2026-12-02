@@ -100,8 +100,10 @@ D_GFX           equ     20
 D_MASK          equ     24
 D_SIZE          equ     28
 MAXDRAW         equ     100
-MID_LIST        equ     DRAW_LISTS+2*MAXDRAW*D_SIZE ; the half-way positions
-SubList         equ     MID_LIST+4*MAXDRAW      ; the copper's detour (BuildSubList), 32 words
+MID_LIST        equ     DRAW_LISTS+2*MAXDRAW*D_SIZE ; the half-way picture: x, y, and the
+                                                ;  draw whose graphics (this one's, or the
+                                                ;  last game frame's for one held)
+SubList         equ     MID_LIST+8*MAXDRAW      ; the copper's detour (BuildSubList), 32 words
 ; the scroller's variables (DispEnter sets them all up)
 VARS            equ     SubList+64
 Buf0            equ     VARS                    ; the two shown buffers (B_*)
@@ -806,46 +808,55 @@ Render1:
                 movea.l a0,a3
                 move.w  d6,d4
                 subq.w  #1,d4
-                bmi.b   .go
+                bmi.w   .go
                 moveq   #0,d3                   ; d3 = where to search from (index)
-.e:             move.w  #$8000,d0               ; (not found: new since the last game
-                move.w  D_Y(a3),d1              ;  frame, it isn't in this picture)
-                move.w  d5,d2                   ; d2 = entries left to try
+.e:             move.w  d5,d2                   ; d2 = entries left to try
                 subq.w  #1,d2
-                bmi.b   .put
+                bmi.b   .new
                 move.w  d3,d7
 .s:             cmp.w   d5,d7
                 bcs.b   .s1
                 moveq   #0,d7
-.s1:            move.w  d7,a4
-                move.l  a4,-(a7)
-                mulu.w  #D_SIZE,d7
-                lea.l   (a1,d7.l),a4
-                move.l  (a7)+,d7
-                move.l  D_CALL(a4),a5
-                cmpa.l  D_CALL(a3),a5
+.s1:            move.w  d7,d0
+                mulu.w  #D_SIZE,d0
+                lea.l   (a1,d0.l),a4
+                move.l  a4,d1
+                movea.l a3,a5                   ; the key: D_CALL, D_A0, D_A3, D_ORD
+                cmpm.l  (a5)+,(a4)+
                 bne.b   .no
-                move.l  D_A0(a4),a5
-                cmpa.l  D_A0(a3),a5
+                cmpm.l  (a5)+,(a4)+
                 bne.b   .no
-                move.l  D_A3(a4),a5
-                cmpa.l  D_A3(a3),a5
+                cmpm.l  (a5)+,(a4)+
                 bne.b   .no
-                move.w  D_ORD(a4),a5
-                cmpa.w  D_ORD(a3),a5
+                cmpm.w  (a5)+,(a4)+
                 bne.b   .no
-                move.w  D_X(a3),d0              ; found: half way
-                add.w   D_X(a4),d0
-                asr.w   #1,d0
-                add.w   D_Y(a4),d1
-                asr.w   #1,d1
+                movea.l d1,a4                   ; found
                 addq.w  #1,d7
                 move.w  d7,d3
+                move.l  D_CALL(a3),d0           ; the red crystal's helix: held where it
+                cmp.l   #UpdateAntiAirLaser,d0  ;  was (its six frames are its phase, which
+                bcs.b   .half                   ;  has no half way: half way on with the
+                cmp.l   #UpdateLasers,d0        ;  new frame looks like two helices)
+                bcc.b   .half
+                movea.l a4,a5                   ; (drawn with the last frame's graphics)
+                move.w  D_X(a4),d0
+                move.w  D_Y(a4),d1
+                bra.b   .put
+.half:          movea.l a3,a5                   ; half way, with its own graphics
+                move.w  D_X(a3),d0
+                add.w   D_X(a4),d0
+                asr.w   #1,d0
+                move.w  D_Y(a3),d1
+                add.w   D_Y(a4),d1
+                asr.w   #1,d1
                 bra.b   .put
 .no:            addq.w  #1,d7
                 dbra    d2,.s
+.new:           move.w  #$8000,d0               ; (not found: new since the last game
+                                                ;  frame, it isn't in this picture)
 .put:           move.w  d0,(a2)+
                 move.w  d1,(a2)+
+                move.l  a5,(a2)+
                 lea.l   D_SIZE(a3),a3
                 dbra    d4,.e
 .go:            lea.l   (MID_LIST).l,a2
@@ -857,22 +868,24 @@ RenderList:
 RenderMid:      bsr.w   Bring
                 subq.w  #1,d6
                 bmi.b   .r
-.d:             move.w  D_X(a0),d0
+.d:             movea.l a0,a1                   ; a1 = the draw whose graphics
+                move.w  D_X(a0),d0
                 move.w  D_Y(a0),d3
                 move.l  a2,d1
                 beq.b   .at
                 move.w  (a2)+,d0
                 move.w  (a2)+,d3
+                movea.l (a2)+,a1
                 cmp.w   #$8000,d0               ; (new: not in the half-way picture)
                 beq.b   .skip
 .at:            sub.w   (ScrollX).l,d0          ; from the level to the buffer
                 add.w   (FineScrollX).l,d0
                 sub.w   (ScrollY).l,d3
                 add.w   (FineScrollY).l,d3
-                move.w  D_SIZE_W(a0),d1
+                move.w  D_SIZE_W(a1),d1
                 movem.l d6/a0/a2,-(a7)
-                movea.l D_GFX(a0),a2
-                movea.l D_MASK(a0),a3
+                movea.l D_GFX(a1),a2
+                movea.l D_MASK(a1),a3
                 bsr.w   ClipDraw
                 movem.l (a7)+,d6/a0/a2
 .skip:          lea.l   D_SIZE(a0),a0

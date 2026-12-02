@@ -354,7 +354,7 @@ def main():
     for i, name, n, p, m, dest in report:
         print('%-4d %-11s %9d %9d %7s  $%05X' % (i, name, n, p, '-' if m is None else m, offsets[i]))
     used = sum(len(stored[i][0]) for i in files)
-    print('free above each level in play (to the scroller at DISP_ORG): ' + ', '.join('%d: $%05X %.1fK' % (n, t, (fid['DISP_ORG'] - t) / 1024)
+    print('free above each level in play (to the draw lists at DRAW_LISTS): ' + ', '.join('%d: $%05X %.1fK' % (n, t, (fid['DRAW_LISTS'] - t) / 1024)
                                                      for n, t in levels.items()))
     print('files %d bytes on disk; %d blocks free (%d KB)' % (used, disk.free_blocks(), disk.free_blocks() // 2))
     print('wrote %s%s' % (os.path.relpath(out, ROOT), ' (xdftool: files read back through the file system)' if xdf.returncode == 0 else ''))

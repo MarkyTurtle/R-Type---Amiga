@@ -57,9 +57,9 @@ State on 27 Nov 2026. All 13 sources reassemble byte-identical (`tools/verify.py
 ## 5. Boot and disk
 
 - [x] Bootblock and stage 2: fully annotated.
-- [ ] **High-score saving**: the rebuilt ADF has a valid track 68; test that scores save and reload.
+- [x] **High-score saving**: tested on the enhanced disk (WinUAE, A500, A1200): scores save and load back.
 - [x] **Rebuild a disk**: `tools/build_disk.py` writes an extended ADF from `files/` or from the sources (`--from-source`), self-verified by decoding every track.
-- [ ] **Boot the rebuilt ADF in WinUAE** (A500 512K and 1 MB) and play through; test high-score saving on it.  Booted and level 1 played (27 Nov 2026); the rest of the levels and the saving still to test.
+- [x] **Boot the rebuilt ADF in WinUAE** (A500 512K and 1 MB) and play through; test high-score saving on it. The enhanced disk has since been played through on an A500 and an A1200 (Dec 2026).  Booted and level 1 played (27 Nov 2026); the rest of the levels and the saving still to test.
 
 ## 6. Tooling
 
@@ -80,18 +80,20 @@ The `original/` sources stay byte-identical; changes go in a separate `enhanced/
    - [ ] The music players disassembled (variants of `shared.s`'s player; they are PC-relative, so the `incbin` already moves).
    - [x] `enhanced/`: one file per level (A and B together, B straight after A), one load. In play, 30.4K (stage 1) to 108.8K (stage 6) free in one block at the top.
    - [x] Trim what the levels don't use: the tiles nothing shows (9K, 7K of it on stage 6; `LEVEL_TRIM`). Level 3's 30K of extra tiles turned out to be used (`PatchMap`). See `docs/DATA_FORMATS.md`.
-   - [ ] **Future optimisations** (stage 1 is the tightest: 176.8K of level data, 30.4K free in play; for later, not planned yet):
+   - [ ] **Future optimisations** (low priority, Dec 2026; stage 1 is the tightest: 176.8K of level data, 15.4K free in one block in play). The one-plane masks would also make room on stage 1 for a third display buffer (*More 50 Hz* below):
      - **One-plane BOB masks**: every mask row is the same in all 4 planes (stages 1, 2, 4-8; some stage 3 objects differ). Stored once: 32.7K, 23.4K, 13.1K, 34.9K, 28.7K, 10.1K, 31.2K, 10.1K saved (stages 1-8). Needs a drawing routine with one blit per plane (4 instead of 1) via a hook, and a speed check on busy scenes.
      - **Merge duplicate tiles**: stage 1 has 36 (4.5K), stage 6 228 (28.5K, 124 of them blank), others 3-48. Renumber the map, map patches, `PatchMap` blocks, level code's cell lists and stage 1's tile animations.
      - **Resample stage 1's music samples** to 3/4 rate (~2.5K; adjust the period table).
      - **BOB frames no animation or code uses**: union of each object's animations and the frames its code sets; probably a few K.
    - [ ] **Invincibility: a crash at stage 1's boss** (seen in WinUAE, Dec 2026). The boss scrolls towards the ship; with invincibility on the ship doesn't die when it's caught, and the game crashed there. Probably the same kind of thing as level 7's object-list loop in the emulator (section 2), which also only happens with the ship invincible: the game never expected the ship to survive that. To look at: what the ship hits there (the boss, the map, or being pushed off the screen) and what then goes wrong; maybe invincibility should still let the ship die when it's crushed.
+7. [ ] **Title screen: fire returns to the menu.** On the title screens other than the menu page (the high scores, the credits and the rest of the attract sequence), pressing fire goes straight back to the menu page, ready to start a game or change the options. Today fire starts typing out the next page or skips it; `MenuPrintFire` (`resident.s`) already sees fire during the text pages.
+8. [ ] **More 50 Hz** (section *More 50 Hz* below): 84-90% of PAL frames get a new picture now; the rest are game frames too busy for the half-way picture.
 3. [x] **The cheats**, on the options page: infinite lives, invincibility, start stage (1-8), full weapons (the Force at full strength, both Bits, the missiles, a chosen laser), the stage-skip key. A game with cheats gets no high-score place.
 4. **CD32 pad support** as the enhanced controller option. The original already reads button 2 (or Space) for the Force, as the arcade does, so the option adds the pad's extra buttons (read through the CD32 pad's serial protocol on port 2) for a third function, such as charging the beam or autofire.
 
-6. **In progress: the corkscrew scroller and 50 Hz** (section "Display and drawing speed-ups" below, with the frame times measured). The scroller is done (merged): frames take about half as long. 50 Hz is done (branch `enhanced/50hz`): a half-way picture between game frames, 85-100% of PAL frames get a new picture, the game still at 25 Hz. Memory: the two screens now take 2 × 55.3K with 96-pixel side margins and 32-line top and bottom margins for BOB clipping; with clipping in the BOB routine instead, three smaller buffers (about 34-39K each, plus the corkscrew's run-on) fit in about the same space. Decided (27 Nov 2026): level 3's vertical scroll wraps the buffers vertically with a **copper split** (no taller buffers, to save memory); **50 Hz by interpolation** as in NZS: the game logic stays at 25 Hz (it would run twice as fast at 50) and in-between frames are drawn.
+6. [x] **The corkscrew scroller and 50 Hz** (section "Display and drawing speed-ups" below, with the frame times measured). The scroller is done (merged): frames take about half as long. 50 Hz is done (merged, Dec 2026): a half-way picture between game frames, 85-100% of PAL frames get a new picture, the game still at 25 Hz. Memory: the two screens now take 2 × 55.3K with 96-pixel side margins and 32-line top and bottom margins for BOB clipping; with clipping in the BOB routine instead, three smaller buffers (about 34-39K each, plus the corkscrew's run-on) fit in about the same space. Decided (27 Nov 2026): level 3's vertical scroll wraps the buffers vertically with a **copper split** (no taller buffers, to save memory); **50 Hz by interpolation** as in NZS: the game logic stays at 25 Hz (it would run twice as fast at 50) and in-between frames are drawn.
 
-Each feature on its own branch, tested in WinUAE, then merged to `main` and the branch deleted (as in GnG). Merged so far: `enhanced/disk`, `enhanced/menu`, `levels/b-source`.
+Each feature on its own branch, tested in WinUAE, then merged to `main` and the branch deleted (as in GnG). Merged so far: `enhanced/disk`, `enhanced/menu`, `levels/b-source`, `enhanced/scroller`, `enhanced/50hz`.
 
 ### A normal AmigaDOS disk
 
@@ -135,7 +137,7 @@ Replace the custom-track loader with one that reads a standard AmigaDOS (11-sect
   - Keep the checksum check so a bad or missing table falls back to the default.
 - [x] **Build**: `enhanced/tools/build.py` writes `enhanced/build/rtype.adf` and checks it; `enhanced/tools/test_disk.py` runs the bootblock, stage 2's and the engine's loads and the high-score save in a 68000 emulator; CI builds and tests it.
 - [x] **Tested in WinUAE**: boots, all 8 stages load (using the stage skip), high scores save and load back. Merged to main.
-- [ ] Still to try: 512K slow RAM (the file cache), an A1200, booting from DF1 (Kickstart 2.0+).
+- [x] Tried: 512K slow RAM (the file cache), an A1200, 512K and 1MB chip on Kickstart 1.2/1.3. Still to try: booting from DF1 (Kickstart 2.0+).
 
 ### Cheat mode
 
@@ -149,7 +151,7 @@ The original already has a hidden trainer: entering **`sumita.`** as a high-scor
   - Level select: start at any of the 8 levels (`Level`, `LoadLevel`), and maybe at any checkpoint.
   - Full weapons: start with the Force, both Bits and a chosen laser.
 - [x] **Stage skip (enhanced, for testing)**: N in play ends the stage (`enhanced/src/cheats.s`); `CheatFlags` holds a bit per cheat for the menu to set.
-- [ ] **Keys**: the keyboard interrupt (`Level2Int`) only reads Space (fire 2) and P (pause); cheat toggles can be added there.  The ship itself is steered by the joystick in port 2 (`JOY1DAT`), so keyboard play in an emulator goes through its joystick mapping.
+- [x] **Keys**: the keyboard interrupt (`Level2Int`) only reads Space (fire 2) and P (pause); cheat toggles can be added there (done: N, the stage skip, `CheatKeys`).  The ship itself is steered by the joystick in port 2 (`JOY1DAT`), so keyboard play in an emulator goes through its joystick mapping.
 
 ### Display and drawing speed-ups (as in GnG and NZS)
 
@@ -201,11 +203,29 @@ The enhanced version doesn't need to keep the original memory layout, so the dis
 - [x] **50 Hz**: with the background no longer redrawn, try unlocking the 25 Hz frame rate. Done by interpolation (`enhanced/README.md`, *50 Hz*). Still to try: cheaper pictures (the busiest moments still fall back to 25 Hz): restoring the BOBs' rectangles with fewer, larger blits, or only the BOBs that moved.
   - Decided: as in NZS, keep the logic at 25 Hz (it is tuned for 25: at 50 everything would run twice as fast) and draw interpolated in-between frames (scroll position and objects halfway), dropping to plain 25 Hz in busy scenes.
   - The ship and the Bits already move at 50 Hz from the VBL.
-- [ ] **BOB blits**:
+### More 50 Hz
+
+**Measured** (Dec 2026, `enhanced/tools/timing.py`; stages 1, 5, 7, 2600 game frames each). A game frame has two PAL frames: in the first the logic and the half-way picture, in the second the game frame's own picture. The half-way picture is left out when the logic leaves too little of the first frame for it.
+- 20-33% of game frames have no half-way picture (682, 850 and 512 of 2600). In those the logic takes 73-82K cycles (median; up to 122K), against 48-52K where there is one.
+- A picture takes 94-126 raster lines (43-57K cycles), median; 171-185 lines at the busiest.
+- Of a picture: the BOBs' cookie-cut blits about 19K, copying back from the pristine buffer about 10K, and the CPU setting up the blits about 15K (`ClipDraw`, `AddRect`, `RenderMid`).
+- The CPU waits for a flip 44% of the time. Logic and two pictures fit in a game frame's two PAL frames nearly always; what doesn't fit is the logic and one picture in the first.
+- The model leaves out the display's own DMA, which takes memory cycles from the blitter, so real times are longer. The raster disk (`build.py --raster`) shows them on the machine.
+
+**What could be done** (most gain first):
+- [ ] **Run ahead by one picture.** When the half-way picture is left out, the CPU waits a whole frame for the game frame's picture to be shown. It could start the next game frame's logic as soon as that picture is drawn (it is in the other buffer; the logic only changes the pristine buffer, the draw lists and the game). The next half-way picture would then have a frame's head start. No memory; the main loop's wait for the flip has to become the scroller's.
+- [ ] **A third shown buffer** (35.5K of chip memory): the pictures queue up and the CPU never waits for a flip while there is work, so logic and two pictures need only fit in two PAL frames between them. Room on stages 2-8 (47-101K free in one block below the draw lists), not on stage 1 (15.4K) unless the one-plane masks are done; or on any stage with chip memory above 512K (the file cache's place).
+- [ ] **A blitter queue**: the blits queued and started from the blitter interrupt, with BLTPRI off, so the CPU sets up the next blits and runs the logic while the blitter works. Today the CPU sits still for every blit.
+- [ ] **Cheaper BOB set-up**: `ClipDraw` costs about 250 cycles a BOB before its blit. A path for BOBs well inside the screen (no clipping), the line offset from a table instead of `mulu`, the rectangle written as it is drawn.
+- [ ] **Cheaper blits**: no shift word when x is a multiple of 16; overlapping restores merged; `WaitBlit` only before the registers are written.
+- [ ] **Cheaper logic**: profile the game frame (`UpdateObjects` 10% of all time, the map scan 6%) and hook the hot routines; the scan could skip rows no tile can change in.
+- [ ] **Hardware sprites for some BOBs** (the enemy bullets?), if channels are free next to the ship, the Force and the Bits.
+
+- [ ] **BOB blits** (clipping done, `display.s`; the rest is in *More 50 Hz*):
   - Skip the extra shift word when x is word-aligned.
   - Clip at the screen edges instead of relying on the 96-pixel margin, which costs memory in every buffer.
   - Sort or batch blits to cut `WaitBlit` stalls, and set up the next blit while the blitter runs.
   - Check whether any BOBs (shots, bullets) would be cheaper as hardware sprites or multiplexed sprites.
-- [ ] **Memory detection** (as in GnG and NZS): find the RAM configuration at boot.
+- [x] **Memory detection** (as in GnG and NZS): find the RAM configuration at boot. Done: the bootblock finds fast, slow or chip memory above 512K for the file cache.
   - Move code and data out of chip RAM where possible, so the extra buffers fit on a 512K machine.
   - Cache files in spare RAM on bigger machines.

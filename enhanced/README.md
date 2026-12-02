@@ -201,7 +201,9 @@ layout (the hook in `ClearPlayfield` switches between the two).
   more than two (stage 7 had 56, stage 4 6, stage 3 1).
 
 Memory in play: the buffers end at `$4721E`, then the shadow and the two lists (2.1K); `$47A40`–
-`$48BB9` (4.4K) is free. The top block is free up to `$7F600` (`build.py` prints it per stage).
+`$48BB9` (4.4K) is free. The top block is free up to `$7C400`, where the scroller's draw lists and variables
+start (`$7C400`–`$7DBF5`, in the byte loader's MFM buffer, which is only used while loading);
+`build.py` prints it per stage: 15.4K (stage 1) to 100.7K (stage 6).
 
 `tools/screen_compare.py` checks what the display shows (through the copper list's bitplane
 pointers) after every frame against the original's drawing code: all 8 stages the same for 2500
@@ -237,6 +239,9 @@ display now gets a new picture every frame, as in NZS:
   itself: each `BlitBob` caller has its slot in a0, except the enemy bullets (a3). The
   reflecting laser's a3 is the bounce of the segment before, so with a3 in the key a segment
   lost its match at every bounce and was drawn a step ahead of its neighbours, a double image.
+- The red crystal's helix (`UpdateAntiAirLaser`) is held in the in-between picture: where it was,
+  with the last game frame's graphics. Its six frames are its phase, which has no half way, and
+  moved half way with the new frame the twist shows at two places in a row: two helices.
 - A new column is the hidden 21st one, and it isn't shown for 16 game frames. So its 13 tiles are
   drawn 2 a game frame (`HIDDEN_TILES`), instead of all at once every 16 game frames. If the scroll
   gets there first (a jump), what's left is drawn as any shown tile is.
