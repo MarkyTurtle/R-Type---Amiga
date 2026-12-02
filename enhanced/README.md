@@ -297,8 +297,12 @@ addresses are 32 bits, like a 68020's, which is how the level 8 pointer above wa
 
 The title now types **`start game`** and **`options`** where "press fire to start" was. Up and
 down choose, fire selects. A press keeps the title up for another 200 frames. Any press on the
-credits or the high-score table goes back to the title (fire no longer starts a game from
-there), and fire while the title's text is typed finishes the typing at once.
+credits, the high-score table or the title on its way puts the finished title and its menu up
+at once (fire no longer starts a game from there). `TitleNow` (`menu.s`) runs the R-TYPE
+letters' 170 or so steps without drawing them, draws them once, copies that screen to the shown
+one, prints the text without the typing delay and does the wipe, all in one frame (about a
+seventh of a second on an A500). Fire while the title's text is typed finishes the typing at
+once.
 
 **Options** (no time-out; up / down choose, left / right or fire change):
 

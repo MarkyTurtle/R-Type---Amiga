@@ -71,9 +71,33 @@ def main():
           'a press keeps the title up past its 200 frames')
     load(); t.frames(t.var('TitleDelay', 2) + 100)
     check(t.r8(m['MenuPage']) == 0 and state() == g['St_ShowHighScores'], 'left alone, the title times out to the credits')
-    t.press('', True)
-    check(not t.started and state() in (g['St_ShowTitle'], g['St_TitleStart'], g['St_TitleLetters']),
-          'fire on the credits goes back to the title (not a game)')
+    t.press('', True, hold=1, wait=0)
+    check(not t.started and t.r8(m['MenuPage']) == 1 and state() == g['St_ShowCredits']
+          and t.text(72, 23, 10) == 'start game' and t.text(72, 34, 1) == '<',
+          'fire on the credits: the title and its menu at once (not a game)')
+    # the same screens as the title arrived at the usual way (letters, text and wipe)
+    load(); t.frames(40)
+    scr = lambda: (bytes(t.u.mem_read(g['SCREEN_A'] if 'SCREEN_A' in g else 0x2D1BA, 0xDD00)),
+                   bytes(t.u.mem_read(g['SCREEN_B'] if 'SCREEN_B' in g else 0x3AEBA, 0xDD00)))
+    ref = scr()
+    if png: t.png(os.path.join(png, 'title_ref.png'))
+    for page, go in (('credits', g['St_ShowHighScores']), ('high scores', g['St_ShowTitle']),
+                     ('the letters flying in', g['St_TitleLetters'])):
+        load(); t.frames(t.var('TitleDelay', 2) + 2)
+        for _ in range(2000):
+            if state() == go: break
+            t.frames(1)
+        t.frames(30)
+        t.press('', True, hold=1, wait=0)
+        same = scr()
+        for k in range(2):
+            d = [i for i in range(0xDD00) if same[k][i] != ref[k][i]]
+            if d: print('   screen', k, len(d), 'bytes differ, lines', sorted({i // 0xD0 for i in d})[:12])
+        check(not t.started and t.r8(m['MenuPage']) == 1 and same[0] == ref[0] and same[1] == ref[1],
+              'fire on %s: both screens as the finished title at once' % page)
+        if png: t.png(os.path.join(png, 'title_now_%s.png' % page.split()[0]))
+        t.frames(3, '', False); t.press('', True)
+        check(t.started, '  then fire starts the game')
 
     # the options page
     load(); t.press('D'); t.press('', True)

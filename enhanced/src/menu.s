@@ -14,9 +14,10 @@
 ;       options
 ;       freeplay (or "cheats on", or "trainer" for the original's own)
 ;       credit 05
-; Up / down choose, fire selects.  Any press on the credits or the
-; high-score table goes to the title (it no longer starts a game), and fire
-; while the text is typed finishes it at once.  A press keeps the title up
+; Up / down choose, fire selects.  Any press on the credits, the
+; high-score table or the title on its way puts the finished title and its
+; menu up at once (TitleNow; it no longer starts a game), and fire while
+; the text is typed finishes it at once.  A press keeps the title up
 ; for another 200 frames.
 ;
 ; The options page (no time-out): up / down choose, left / right change,
@@ -94,20 +95,11 @@ MenuFrame:
                 beq.w   OptionsFrame
                 cmp.b   #PG_TITLE,d3
                 beq.b   TitleMenuFrame
-; credits, high-score table, the title coming in: a press goes to the title
+; credits, high-score table, the title coming in: a press puts the title's
+; menu up at once
                 tst.b   d1
                 beq.w   MenuNoStart
-                lea.l   (ToTitleStates).l,a0
-.on_way:
-                move.l  (a0)+,d0
-                beq.b   .go
-                cmp.l   d0,d2
-                beq.w   MenuNoStart             ; on its way already
-                bra.b   .on_way
-.go:
-                move.l  #St_ShowTitle,(TitleState).l
-                move.b  #$F,(TitleFadeSteps).l
-                clr.w   (TitleDelay).l
+                bsr.w   TitleNow
                 bra.w   MenuNoStart
 
 ; the title's menu: start game / options
@@ -142,9 +134,72 @@ MenuNoStart:
                 andi.b  #$FB,ccr
                 rts
 
-; the states that lead to the title already
-ToTitleStates:
-                dc.l    St_ShowTitle,St_TitleStart,St_TitleLetters,St_TitleText,St_TitleWipe,0
+; TitleNow: the title as St_ShowTitle .. St_TitleWipe leave it, in this
+; frame: the hidden screen cleared, the R-TYPE letters run to their places
+; (DrawTitle's steps until TitleLettersDone, but not drawn: 170 or so), drawn
+; once in the hidden screen and that screen copied to the shown one, the text printed without the typing delay, and the wipe's
+; 13 steps.  Then the title's time-out, as St_TitleWipe sets it.
+TitleNow:
+                jsr     (WaitBlit).l            ; the hidden screen cleared by the
+                move.l  (DrawBuffer).l,$54(a6)  ;  blitter while the letters run (the
+                move.l  #$01000000,$40(a6)      ;  shown one is copied from it)
+                clr.w   $66(a6)
+                move.w  #($DD00/128)<<6,$58(a6) ; 442 rows of 64 words
+                jsr     (InitTitleLetters).l
+                lea.l   (TitlePalette).l,a1
+                jsr     (SetPalette).l
+.fly:           move.l  (ActiveObjects).l,d7    ; a step of DrawTitle's, not drawn:
+.obj:           tst.l   d7                      ;  each letter's update and animation
+                beq.b   .step
+                movea.l d7,a0
+                move.l  $6(a0),d0
+                beq.b   .anim
+                movea.l d0,a3
+                jsr     (a3)
+.anim:          move.w  $A(a0),-(a7)
+                move.w  #$8000,$A(a0)           ; (off the screen: DrawObjClip leaves
+                jsr     (ObjAnimDraw).l         ;  it out)
+                move.w  (a7)+,$A(a0)
+                move.l  (a0),d7
+                bra.b   .obj
+.step:          tst.b   (TitleLettersDone).l
+                beq.b   .fly
+                jsr     (WaitBlit).l
+                jsr     (DrawTitle).l           ; (St_TitleText's own, drawn)
+                jsr     (WaitBlit).l            ; the shown screen: a copy
+                move.l  (DrawBuffer).l,d0
+                move.l  d0,$50(a6)              ; BLTAPT
+                neg.l   d0
+                add.l   #SCREEN_A+SCREEN_B,d0
+                move.l  d0,$54(a6)              ; BLTDPT
+                move.l  #$09F00000,$40(a6)      ; A to D
+                moveq   #-1,d0
+                move.l  d0,$44(a6)
+                clr.w   $64(a6)                 ; BLTAMOD
+                clr.w   $66(a6)                 ; BLTDMOD
+                move.w  #($DD00/128)<<6,$58(a6) ; 442 rows of 64 words
+                jsr     (WaitBlit).l
+                bsr.w   MenuTitleText           ; a4 = the text; the menu's page
+                st.b    (MenuFast).l
+                jsr     (PrintList).l
+                clr.b   (MenuFast).l
+                lea.l   ($37C63).l,a2           ; St_TitleWipe's 13 steps
+                lea.l   ($45963).l,a3
+                lea.l   ($50282).l,a0
+                moveq   #13-1,d2
+.wipe:          moveq   #3,d0
+.line:          moveq   #13,d1
+.byte:          move.b  (a0),(a2)+
+                move.b  (a0)+,(a3)+
+                dbra    d1,.byte
+                lea.l   $26(a2),a2
+                lea.l   $26(a3),a3
+                dbra    d0,.line
+                dbra    d2,.wipe
+                move.w  #$C8,(TitleDelay).l
+                move.l  #St_ShowCredits,(TitleState).l
+                move.b  #$F,(TitleFadeSteps).l
+                rts
 
 ; KeepTitle: a press on the title restarts its time-out (once the text is
 ; up; during the wipe TitleDelay paces the wipe)
