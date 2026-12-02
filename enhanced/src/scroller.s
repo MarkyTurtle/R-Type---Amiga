@@ -126,7 +126,9 @@ DrawPrevCount   equ     DrawCount+2             ;  the last one's
 TickPending     equ     DrawPrevCount+2         ; a game frame to draw (byte)
 DrawPtr         equ     TickPending+2           ; the next entry on this game frame's list
 DrawEnd         equ     DrawPtr+4               ;  and the list's end
-VARS_END        equ     DrawEnd+4
+OffX            equ     DrawEnd+4               ; a picture's place: level to screen
+OffY            equ     OffX+2
+VARS_END        equ     OffY+2
 
 HIDDEN_TILES    equ     2               ; the hidden column's tiles drawn a game frame (13 in 7)
 
@@ -653,96 +655,12 @@ DispRecBob:
                 rts
 
 ;==============================================================================
-; ClipDraw: a BOB into the buffer a5: d0.w = x, d3.w = y in the original's
-; buffer (with the fine scroll), d1.w = BLTSIZE, a2 = graphics, a3 = mask.
-; Clipped to the 192 lines shown and the 20 words fetched plus one either
-; side.  On the buffer's lines from B_V on, wrapping at its bottom (two
-; blits when it is across the wrap); each blit put on the buffer's list.
-; Uses d0-d4/a2-a3.
+; BlitPart: one cookie-cut blit of a BOB into the buffer a5 (RenderMid's
+; two-part case, across the buffer's wrap)
 ;==============================================================================
-ClipDraw:
-                movem.l d5-d7/a4,-(a7)
-                sub.w   #VIEW_LEFT,d0
-                sub.w   #VIEW_TOP,d3
-                sub.w   (FineScrollY).l,d3      ; d3 = the line on the screen
-                moveq   #63,d2
-                and.w   d1,d2                   ; d2 = blit width
-                lsr.w   #8,d1                   ; d1 = lines
-                beq.w   .none                   ; (0: the blitter's 1024 rows, of one word
-                moveq   #0,d5                   ;  and no mask - some objects draw nothing so)
-                move.w  d2,d5
-                subq.w  #1,d5
-                add.w   d5,d5                   ; d5 = the graphics' plane-row
-                tst.w   d3                      ; above the screen?
-                bpl.b   .bottom
-                move.w  d3,d7
-                neg.w   d7
-                sub.w   d7,d1
-                ble.w   .none
-                moveq   #0,d3
-                mulu.w  d5,d7
-                lsl.l   #2,d7
-                adda.l  d7,a2
-                adda.l  d7,a3
-.bottom:        move.w  #VIEW_LINES,d6
-                sub.w   d3,d6
-                ble.w   .none
-                cmp.w   d6,d1
-                ble.b   .left
-                move.w  d6,d1
-.left:          move.w  d0,d4
-                and.w   #$F,d4
-                ror.w   #4,d4
-                asr.w   #4,d0
-                moveq   #-1,d7
-                sub.w   d0,d7
-                ble.b   .right
-                sub.w   d7,d2
-                ble.w   .none
-                moveq   #-1,d0
-                add.w   d7,d7
-                adda.w  d7,a2
-                adda.w  d7,a3
-.right:         move.w  d0,d7
-                add.w   d2,d7
-                sub.w   #PF_COLS-1+1,d7         ; words past the hidden one
-                ble.b   .lines
-                sub.w   d7,d2
-                ble.w   .none
-.lines:         add.w   d0,d0
-                add.w   B_S(a5),d0              ; d0 = the first word's byte in a line
-                move.w  d2,d6
-                add.w   d6,d6
-                sub.w   d6,d5                   ; d5 = graphics modulo
-                moveq   #PR_BYTES,d7
-                sub.w   d6,d7                   ; d7 = screen modulo
-                add.w   B_V(a5),d3              ; the buffer's line
-                cmp.w   #PF_LINES,d3
-                bcs.b   .wrap
-                sub.w   #PF_LINES,d3
-.wrap:          move.w  #PF_LINES,d6
-                sub.w   d3,d6                   ; lines to the buffer's bottom
-                cmp.w   d6,d1
-                ble.b   .one
-                move.l  d1,-(a7)                ; across it: the part above first,
-                move.w  d6,d1
-                bsr.b   .part
-                move.l  (a7)+,d1
-                sub.w   d6,d1                   ; then the rest from the top line
-                lsl.w   #2,d6                   ; the graphics on past the first part:
-                move.w  d2,d3                   ;  its lines x 4 plane-rows x a plane-row
-                add.w   d3,d3                   ;  of the graphics (the blit's width x 2
-                add.w   d5,d3                   ;  + the graphics modulo)
-                mulu.w  d3,d6
-                adda.l  d6,a2
-                adda.l  d6,a3
-                moveq   #0,d3
-.one:           bsr.b   .part
-.none:          movem.l (a7)+,d5-d7/a4
-                rts
-; one blit: d3 = buffer line, d1 = lines, d0 = byte in the line, d2 = width,
-; d4 = shift, d5/d7 = modulos, a2/a3 = graphics/mask.  Keeps all but d3.
-.part:          movem.l d0-d2/d4,-(a7)
+; d3 = buffer line, d1 = lines, d0 = byte in the line, d2 = width, d4 =
+; shift, d5/d7 = modulos, a2/a3 = graphics/mask.  Keeps all but d3.
+BlitPart:       movem.l d0-d2/d4,-(a7)
                 mulu.w  #PF_LINE,d3
                 ext.l   d0
                 add.l   d0,d3                   ; d3 = the offset in the buffer
@@ -941,34 +859,154 @@ Render1:
                 bra.b   RenderMid
 
 ; RenderList: a0 = a draw list, d6 = its count: drawn where they are.
+; RenderMid: the same, a2 = the half-way picture's list (MID_LIST: x, y and
+; the draw whose graphics, for each), or 0.  Each BOB clipped to the 192
+; lines shown and the 20 words fetched plus one either side, on the
+; buffer's lines from B_V on (two blits when it is across the buffer's
+; wrap), its rectangle onto the buffer's list (for Bring, next time).
 RenderList:
                 suba.l  a2,a2
 RenderMid:      bsr.w   Bring
+                movea.l a2,a4                   ; a4 = the half-way list, or 0
+                move.w  (FineScrollX).l,d0      ; from the level to the screen: x + OffX
+                sub.w   (ScrollX).l,d0          ;  in the buffer's pixels (less its
+                sub.w   #VIEW_LEFT,d0           ;  left margin), y + OffY in the
+                move.w  d0,(OffX).l             ;  screen's lines
+                move.w  #-VIEW_TOP,d0
+                sub.w   (ScrollY).l,d0
+                move.w  d0,(OffY).l
                 subq.w  #1,d6
-                bmi.b   .r
+                bmi.w   .r
 .d:             movea.l a0,a1                   ; a1 = the draw whose graphics
                 move.w  D_X(a0),d0
                 move.w  D_Y(a0),d3
-                move.l  a2,d1
+                move.l  a4,d1
                 beq.b   .at
-                move.w  (a2)+,d0
-                move.w  (a2)+,d3
-                movea.l (a2)+,a1
+                move.w  (a4)+,d0
+                move.w  (a4)+,d3
+                movea.l (a4)+,a1
                 cmp.w   #$8000,d0               ; (new: not in the half-way picture)
-                beq.b   .skip
-.at:            sub.w   (ScrollX).l,d0          ; from the level to the buffer
-                add.w   (FineScrollX).l,d0
-                sub.w   (ScrollY).l,d3
-                add.w   (FineScrollY).l,d3
+                beq.w   .skip
+.at:            add.w   (OffX).l,d0
+                add.w   (OffY).l,d3             ; d3 = the line on the screen
                 move.w  D_SIZE_W(a1),d1
-                movem.l d6/a0/a2,-(a7)
                 movea.l D_GFX(a1),a2
                 movea.l D_MASK(a1),a3
-                bsr.w   ClipDraw
-                movem.l (a7)+,d6/a0/a2
+                moveq   #63,d2
+                and.w   d1,d2                   ; d2 = blit width
+                lsr.w   #8,d1                   ; d1 = lines
+                beq.w   .skip                   ; (0: the blitter's 1024 rows, of one word
+                move.w  d2,d5                   ;  and no mask - some objects draw nothing so)
+                subq.w  #1,d5
+                add.w   d5,d5                   ; d5 = the graphics' plane-row
+                tst.w   d3                      ; above the screen?
+                bpl.b   .bottom
+                move.w  d3,d7
+                neg.w   d7
+                sub.w   d7,d1
+                ble.w   .skip
+                moveq   #0,d3
+                mulu.w  d5,d7
+                lsl.l   #2,d7
+                adda.l  d7,a2
+                adda.l  d7,a3
+.bottom:        move.w  #VIEW_LINES,d7
+                sub.w   d3,d7
+                ble.w   .skip
+                cmp.w   d7,d1
+                ble.b   .left
+                move.w  d7,d1
+.left:          move.w  d0,d4
+                and.w   #$F,d4
+                ror.w   #4,d4
+                asr.w   #4,d0
+                moveq   #-1,d7
+                sub.w   d0,d7
+                ble.b   .right
+                sub.w   d7,d2
+                ble.w   .skip
+                moveq   #-1,d0
+                add.w   d7,d7
+                adda.w  d7,a2
+                adda.w  d7,a3
+.right:         move.w  d0,d7
+                add.w   d2,d7
+                sub.w   #PF_COLS-1+1,d7         ; words past the hidden one
+                ble.b   .lines
+                sub.w   d7,d2
+                ble.w   .skip
+.lines:         add.w   d0,d0
+                add.w   B_S(a5),d0              ; d0 = the first word's byte in a line
+                move.w  d2,d7
+                add.w   d7,d7
+                sub.w   d7,d5                   ; d5 = graphics modulo
+                neg.w   d7
+                add.w   #PR_BYTES,d7            ; d7 = screen modulo
+                add.w   B_V(a5),d3              ; the buffer's line
+                cmp.w   #PF_LINES,d3
+                bcs.b   .nowrap
+                sub.w   #PF_LINES,d3
+.nowrap:        movea.w #PF_LINES,a1
+                suba.w  d3,a1                   ; lines to the buffer's bottom
+                cmpa.w  d1,a1
+                blt.w   .two
+                mulu.w  #PF_LINE,d3             ; one blit
+                ext.l   d0
+                add.l   d0,d3                   ; d3 = the offset in the buffer
+                lsl.w   #8,d1
+                or.w    d2,d1                   ; BLTSIZE
+                move.l  d3,d0
+                add.l   B_BASE(a5),d0
+.wait:          btst.b  #$6,$2(a6)
+                bne.b   .wait
+                move.w  d5,$62(a6)
+                move.w  d5,$64(a6)
+                move.w  d7,$60(a6)
+                move.w  d7,$66(a6)
+                move.w  d4,$42(a6)
+                or.w    #$FCA,d4
+                move.w  d4,$40(a6)
+                move.l  a3,$50(a6)
+                move.l  a2,$4C(a6)
+                move.l  d0,$48(a6)
+                move.l  d0,$54(a6)
+                move.w  d1,$58(a6)
+                tst.b   B_ALL(a5)               ; its rectangle onto the buffer's list
+                bne.b   .skip                   ;  (AddRect's work)
+                move.w  B_N(a5),d2
+                cmp.w   #MAXRECT,d2
+                bcc.b   .full
+                addq.w  #1,B_N(a5)
+                lsl.w   #3,d2
+                movea.l B_LIST(a5),a1
+                adda.w  d2,a1
+                move.l  d3,(a1)+                ; offset
+                swap    d1
+                move.w  d7,d1
+                move.l  d1,(a1)                 ; size << 16 | modulo
 .skip:          lea.l   D_SIZE(a0),a0
                 dbra    d6,.d
 .r:             rts
+.full:          st.b    B_ALL(a5)
+                bra.b   .skip
+.two:           movem.l d6/a0/a4,-(a7)          ; across the buffer's wrap: the part
+                move.w  a1,d6                   ;  above first,
+                move.l  d1,-(a7)
+                move.w  d6,d1
+                bsr.w   BlitPart
+                move.l  (a7)+,d1
+                sub.w   d6,d1                   ; then the rest from the top line
+                lsl.w   #2,d6                   ; the graphics on past the first part:
+                move.w  d2,d3                   ;  its lines x 4 plane-rows x a plane-row
+                add.w   d3,d3                   ;  of the graphics (the blit's width x 2
+                add.w   d5,d3                   ;  + the graphics modulo)
+                mulu.w  d3,d6
+                adda.l  d6,a2
+                adda.l  d6,a3
+                moveq   #0,d3
+                bsr.w   BlitPart
+                movem.l (a7)+,d6/a0/a4
+                bra.w   .skip
 
 ; Bring: the buffer being drawn (a5, from DrawBuffer) set to this game frame's
 ; scroll and given what its list asks for from the pristine buffer.  Keeps
