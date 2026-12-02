@@ -123,8 +123,7 @@ CoperAtFlip     equ     CoperCount+2            ;  at the last flip
 DrawCount       equ     CoperAtFlip+2           ; this game frame's draws
 DrawPrevCount   equ     DrawCount+2             ;  the last one's
 TickPending     equ     DrawPrevCount+2         ; a game frame to draw (byte)
-MidOnScreen     equ     TickPending+1           ; the half-way picture is next on the screen
-VARS_END        equ     MidOnScreen+1
+VARS_END        equ     TickPending+2
 
 HIDDEN_TILES    equ     2               ; the hidden column's tiles drawn a game frame (13 in 7)
 
@@ -141,7 +140,8 @@ B_V             equ     6
 B_N             equ     8
 B_ALL           equ     10
 B_LIST          equ     12
-B_SIZE          equ     16
+B_CON           equ     16              ; its BPLCON1 (the fine scroll it was drawn for)
+B_SIZE          equ     18
 
 ;==============================================================================
 ; DispEnter: from StartLevel's ClearPlayfield.  The three buffers cleared,
@@ -317,18 +317,10 @@ CurBuf:
 ; interrupt): the buffer just drawn is shown, the other one is drawn next.
 ;==============================================================================
 DispSetBitplanes:
-                ifd     RASTER                  ; (the game frame's own picture shown: the
-                tst.b   (TickPending).l         ;  main loop starts the next game frame -
-                bne.b   .nr                     ;  unless this was the half-way one)
-                tst.b   (MidOnScreen).l
-                bne.b   .nr
-                move.w  #RASTER_LOGIC,(CUSTOM+$180).l
-.nr:
-                endc
                 move.w  (CoperCount).l,(CoperAtFlip).l
-                move.w  (ScrollBplcon1).l,(CopBplcon1).l
                 eori.b  #$FF,(BufferToggle).l
                 bsr.w   CurBuf
+                move.w  B_CON(a0),(CopBplcon1).l    ; (the logic may be a frame on)
                 move.l  B_BASE(a1),(DrawBuffer).l
                 bsr.w   BuildSubList
                 move.l  B_BASE(a0),d0
@@ -716,11 +708,17 @@ ClipDraw:
 ; every frame (Flip50Hz), the game still runs a frame every two (25 Hz).  If
 ; the game frame ended too late for the half-way picture's frame, there is
 ; only its own.  Without a game frame (a state that only waits), the last
-; picture again.
+; picture again.  Run-ahead: it returns as soon as the game frame's own
+; picture is drawn, and the main loop starts the next game frame while that
+; picture waits for its flip (LoopWaitHook, resident.s); so it first waits
+; for the last picture to be shown before it draws into the other buffer.
 ;==============================================================================
 DispFrameDone:
                 movem.l d0-d7/a0-a6,-(a7)
                 lea.l   (CUSTOM).l,a6
+                raster  RASTER_WAIT
+.shown:         tst.b   (FrameReady).l          ; the last picture shown first (the
+                bne.b   .shown                  ;  logic ran ahead of it: LoopWaitHook)
                 tst.b   (TickPending).l
                 beq.w   .again
                 clr.b   (TickPending).l
@@ -746,10 +744,8 @@ DispFrameDone:
                 move.w  (CoperCount).l,d0       ; drawn in time for its frame?
                 cmp.w   (CoperAtFlip).l,d0
                 bne.b   .late                   ; no: this game frame's picture over it
-                st.b    (MidOnScreen).l
                 st.b    (FrameReady).l
                 bsr.w   MidShown                ; until it is shown
-                clr.b   (MidOnScreen).l
                 bra.w   .now
 .late:
 .now:           moveq   #0,d7
@@ -765,7 +761,8 @@ DispFrameDone:
 .again:         movea.l (DrawPrev).l,a0         ; the last picture again
                 move.w  (DrawPrevCount).l,d6
                 bsr.w   RenderList
-.set:           st.b    (FrameReady).l
+.set:           st.b    (FrameReady).l          ; shown at the next flip; the main loop
+                raster  RASTER_LOGIC            ;  goes on with the next game frame now
                 movem.l (a7)+,d0-d7/a0-a6
                 jmp     (FrameDone+6).l
 
@@ -902,6 +899,7 @@ Bring:
                 move.l  a5,(CurBufPtr).l
                 move.w  (CurS).l,B_S(a5)
                 move.w  (CurV).l,B_V(a5)
+                move.w  (ScrollBplcon1).l,B_CON(a5)
 .wait1:         btst.b  #$6,$2(a6)
                 bne.b   .wait1
                 move.l  #$FFFFFFFF,$44(a6)

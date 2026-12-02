@@ -55,6 +55,7 @@ MJ_CLEARPF      equ     RES_ORG+66      ; ClearPlayfield (jmp): the scroller on 
 MJ_LOADDISP     equ     RES_ORG+72      ; LoadLevel: the scroller's file
 MJ_SWAP         equ     RES_ORG+78      ; SwapScreens (jmp): every frame
 MJ_FRAMEDONE    equ     RES_ORG+84      ; FrameDone (jmp): the frame drawn
+MJ_LOOPWAIT     equ     RES_ORG+90      ; MainLoop: Z clear = the last picture not shown yet
 DISP_ORG        equ     $7F600          ; the scroller (scroller.s), in play only: the title
 DISP_LIMIT      equ     $80000          ;  menu's place (its blocks read past the MFM buffer)
 DJ_DRAWMAP      equ     DISP_ORG+0

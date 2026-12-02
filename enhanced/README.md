@@ -232,6 +232,15 @@ display now gets a new picture every frame, as in NZS:
   for the in-between picture, there's only the game frame's own, held for two frames, as the
   original shows every picture. If an in-between picture is late after all, the game frame's own
   is drawn over it. The game stays at 25 game frames a second either way.
+- **Run-ahead.** Once a game frame's own picture is drawn, the next game frame's logic starts at
+  once, while that picture waits for its flip (`LoopWaitHook` lets the main loop go on in play;
+  `DispFrameDone` waits for the flip before it draws). The picture is in the other buffer, and
+  the logic only changes the pristine buffer, the draw lists and the game. Each buffer keeps the
+  fine scroll it was drawn for (`B_CON`), as the logic changes `ScrollBplcon1` before the flip.
+  A busy game frame now has most of a frame's head start, so its in-between picture still fits:
+  new pictures in 96-100% of PAL frames on every stage (78-100% without), measured with
+  `tools/timing.py` over 1000 game frames a stage. The logic is never more than one picture
+  ahead, and the ship is a sprite moved in the VBL, so the controls are as quick as before.
 - The ship, Bits and Force are sprites, moved every VBL as before. In play the ship gets its
   update every VBL even when there's no flip.
 - A BOB that is new since the last game frame (a shot just fired, a laser's newest segment) isn't

@@ -35,6 +35,7 @@
                 jmp     (LoadDisplay).l
                 jmp     (SwapHook).l
                 jmp     (FrameDoneHook).l
+                jmp     (LoopWaitHook).l
 
 RES_IN_FIRE     equ     4               ; (menu.s: IN_FIRE)
 
@@ -183,7 +184,11 @@ SetBplHook:
 ; starting, the scroller takes over (it clears its buffers).  From anywhere
 ; else: a text screen or the title, the original's layout again.
 ClearPfHook:
-                cmpi.l  #StartLevel+4,(a7)
+                tst.b   (DispMode).l            ; in play a picture may still be waiting
+                beq.b   .go                     ;  for its flip (LoopWaitHook): shown
+.shown:         tst.b   (FrameReady).l          ;  first, before its buffers change
+                bne.b   .shown
+.go:            cmpi.l  #StartLevel+4,(a7)
                 bne.b   .other
                 jmp     (DJ_ENTER).l            ; (it sets DispMode when it's ready)
 .other:         tst.b   (DispMode).l
@@ -211,6 +216,19 @@ FrameDoneHook:
                 jmp     (DJ_FRAMEDONE).l
 .o:             st.b    (FrameReady).l
                 jmp     (FrameDone+6).l
+
+; LoopWaitHook: MainLoop, in place of its tst.b FrameReady (Z set: go on).
+; In play the main loop doesn't wait for the last picture to be shown: the
+; next game frame's logic runs while it waits for its flip (it is in the
+; other buffer, and the logic only changes the pristine buffer, the draw
+; lists and the game), and DispFrameDone waits for the flip before it draws.
+LoopWaitHook:
+                tst.b   (DispMode).l
+                beq.b   .o
+                cmp.b   d0,d0                   ; (Z set)
+                rts
+.o:             tst.b   (FrameReady).l
+                rts
 
 ; LoadDisplay: LoadLevel, after the level's file: the scroller's
 LoadDisplay:

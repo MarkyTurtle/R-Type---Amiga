@@ -305,7 +305,9 @@ StartLevel:
 ; twice per game frame, so they still move smoothly at 50 Hz.  The title and
 ; high-score screens set Flip50Hz and run at 50 Hz.
 MainLoop:
-                tst.b   (FrameReady).l              ; last frame still waiting to be shown?
+                jsr     (MJ_LOOPWAIT).l             ; (enhanced: tst.b FrameReady - last frame
+                                                    ;  still waiting to be shown?  In play the
+                                                    ;  next frame's logic runs ahead of it)
                 bne.w   CheckEndOfGame              ; yes: don't draw over it, just loop
                 movea.l (GameState).l,a0            ; current state: fade-in / playing / ...
                 jmp     (a0)                        ; every state ends up in GameFrame
