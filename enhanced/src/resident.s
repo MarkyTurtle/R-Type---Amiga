@@ -258,7 +258,6 @@ Weapons:        dc.b    0               ; 0 off, 1-3 = LaserType + 1
 CheatUsed:      dc.b    0               ; this game had a cheat on
 DispMode:       dc.b    0               ; a level is playing: the scroller draws
                 even
-DrawKey:        dc.l    0,0,0           ; the draw being made: its call, a0, a3
 
                 include "display.s"             ; the clipped BOB blits
 ResEnd:

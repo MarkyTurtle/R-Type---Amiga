@@ -61,10 +61,11 @@ raster          macro
                 jmp     (DispDrawMap).l
                 jmp     (DispSetBitplanes).l
                 jmp     (DispEnter).l
-                jmp     (DispClipBlit).l
+                jmp     (DispRecBob).l
                 jmp     (DispLeave).l
                 jmp     (DispFrame).l
                 jmp     (DispFrameDone).l
+                jmp     (DispRecObj).l
 
 PR_BYTES        equ     42              ; a plane's line: 20 words fetched, 1 hidden
 PF_LINE         equ     4*PR_BYTES      ; a line, 168
@@ -123,7 +124,9 @@ CoperAtFlip     equ     CoperCount+2            ;  at the last flip
 DrawCount       equ     CoperAtFlip+2           ; this game frame's draws
 DrawPrevCount   equ     DrawCount+2             ;  the last one's
 TickPending     equ     DrawPrevCount+2         ; a game frame to draw (byte)
-VARS_END        equ     TickPending+2
+DrawPtr         equ     TickPending+2           ; the next entry on this game frame's list
+DrawEnd         equ     DrawPtr+4               ;  and the list's end
+VARS_END        equ     DrawEnd+4
 
 HIDDEN_TILES    equ     2               ; the hidden column's tiles drawn a game frame (13 in 7)
 
@@ -174,6 +177,8 @@ DispEnter:
                 move.l  #Buf0,(CurBufPtr).l
                 move.l  #DRAW_LISTS,(DrawNow).l
                 move.l  #DRAW_LISTS+MAXDRAW*D_SIZE,(DrawPrev).l
+                move.l  #DRAW_LISTS,(DrawPtr).l
+                move.l  #DRAW_LISTS+MAXDRAW*D_SIZE,(DrawEnd).l
                 move.l  #BASE0,(DrawBuffer).l
                 bsr.w   FindWaitEC              ; the copper list's wait for line $EC:
                 lea.l   4(a0),a1
@@ -381,7 +386,7 @@ DispDrawMap:
                 suba.w  #2*PF_COLS,a2           ; a2 = to the next row's first cell
                 movea.l (LV_Tiles).l,a3
                 move.w  (FirstSlot).l,d4        ; d4 = the row's slot
-                move.w  #$4FFF,d5               ; (the tile and bit 14, the animation:
+                move.l  #$4FFF4FFF,d5           ; (the tile and bit 14, the animation:
 .wait3:         btst.b  #$6,$2(a6)              ;  an animated cell never matches)
                 bne.b   .wait3
                 move.l  #$FFFFFFFF,$44(a6)
@@ -389,44 +394,73 @@ DispDrawMap:
                 clr.w   $64(a6)                 ; AMOD
                 move.w  #PR_BYTES-2,$66(a6)     ; DMOD
                 move.w  #HIDDEN_TILES,(HiddenLeft).l
-                moveq   #PF_ROWS-1,d3
-.row:           move.w  d4,d7                   ; a1 = the row's first tile in the
-                mulu.w  #16*PF_LINE,d7          ;  pristine buffer, a4 = its SHADOW
-                add.l   #PRIS,d7
-                add.l   d0,d7
-                movea.l d7,a1
+                move.w  d4,d6                   ; d6 = the row's first tile in the
+                mulu.w  #16*PF_LINE,d6          ;  pristine buffer, a4 = its SHADOW (each
+                add.l   #PRIS,d6                ;  on from row to row)
+                add.l   d0,d6
                 move.w  d4,d7
                 mulu.w  #2*PF_COLS,d7
                 lea.l   (SHADOW).l,a4
                 adda.w  d7,a4
-                moveq   #19,d2                  ; (d2, d3 count as DrawMap's do: the
-.col:           move.w  (a0)+,d1                ;  tile animations use them)
-                and.w   d5,d1
-                cmp.w   (a4)+,d1
-                bne.b   .diff
-.same:          addq.l  #2,a1
-                dbra    d2,.col
-                move.w  (a0)+,d1                ; the hidden 21st column: no animation
-                and.w   #$FFF,d1                ;  (when it is shown it is one of the
-                cmp.w   (a4)+,d1                ;  20), and only HIDDEN_TILES of its tiles
-                beq.b   .same2                  ;  a game frame: it is 16 game frames
-                tst.w   (HiddenLeft).l          ;  before it is shown (what is left then
+                moveq   #PF_ROWS-1,d3           ; (d3 counts as DrawMap's does: the tile
+.row:           moveq   #PF_COLS/2-1,d2         ;  animations use it)
+.col:           move.l  (a0)+,d1                ; the 20 shown cells two at a time
+                and.l   d5,d1
+                cmp.l   (a4)+,d1
+                dbne    d2,.col
+                bne.b   .diff2
+.hidden:        movea.l d6,a1                   ; the hidden 21st column: no animation
+                lea.l   2*(PF_COLS-1)(a1),a1    ;  (when it is shown it is one of the
+                move.w  (a0)+,d1                ;  20), and only HIDDEN_TILES of its tiles
+                and.w   #$FFF,d1                ;  a game frame: it is 16 game frames
+                cmp.w   (a4)+,d1                ;  before it is shown (what is left then
                 beq.b   .same2                  ;  is drawn as any shown tile is)
+                tst.w   (HiddenLeft).l
+                beq.b   .same2
                 subq.w  #1,(HiddenLeft).l
                 move.w  d1,-2(a4)
                 bsr.w   DrawTile
 .same2:         adda.l  a2,a0
+                add.l   #16*PF_LINE,d6
                 addq.w  #1,d4
                 cmp.w   #PF_ROWS,d4
                 bne.b   .nw
-                moveq   #0,d4
+                moveq   #0,d4                   ; (the buffer's top row next)
+                move.l  #PRIS,d6
+                add.l   d0,d6
+                lea.l   (SHADOW).l,a4
 .nw:            dbra    d3,.row
                 raster  RASTER_LOGIC
                 rts
-.diff:          btst    #$E,d1
+.diff2:         subq.l  #4,a0                   ; one of the two differs (or both): each
+                subq.l  #4,a4                   ;  on its own
+                moveq   #PF_COLS/2-1,d1
+                sub.w   d2,d1
+                lsl.w   #2,d1
+                movea.l d6,a1
+                adda.w  d1,a1                   ; a1 = the first one's tile
+                bsr.b   Cell
+                bsr.b   Cell
+                dbra    d2,.col
+                bra.b   .hidden
+
+; Cell: one shown cell, a0 / a4 at it in the map and SHADOW, a1 at its tile
+; in the pristine buffer, d6 = the row's first tile there: drawn if it
+; differs from SHADOW (an animated one through the level's animation, as
+; DrawMap calls it).  a0, a4 and a1 on to the next.
+Cell:           move.w  (a0)+,d1
+                and.w   d5,d1
+                cmp.w   (a4)+,d1
+                beq.b   .next
+                btst    #$E,d1
                 beq.b   .draw
                 movem.l d0/d2-d7/a1-a5,-(a7)    ; a tile animation (level 1's Blasters),
-                moveq   #0,d1                   ;  called as DrawMap calls it
+                move.l  a1,d2                   ;  called as DrawMap calls it: d2 counts
+                sub.l   d6,d2                   ;  19 down to 0 along the row
+                lsr.w   #1,d2
+                neg.w   d2
+                add.w   #PF_COLS-2,d2
+                moveq   #0,d1
                 move.w  -2(a0),d1
                 moveq   #0,d0
                 move.w  (ScrollX).l,d0
@@ -441,10 +475,11 @@ DispDrawMap:
                 movem.l (a7)+,d0/d2-d7/a1-a5
                 and.w   #$FFF,d1
                 cmp.w   -2(a4),d1
-                beq.w   .same
+                beq.b   .next
 .draw:          move.w  d1,-2(a4)
                 bsr.w   DrawTile
-                bra.w   .same
+.next:          addq.l  #2,a1
+                rts
 
 ; ShadowFollow: d0 = 2 x the first column.  SHADOW's slots are the screen's
 ; columns, and the buffer's rows (map row mod 13, which a vertical scroll
@@ -532,50 +567,89 @@ AddRect:
                 rts
 
 ;==============================================================================
-; DispClipBlit: a BOB, from ObjAnimDraw or BlitBob (display.s), in a game
-; frame: d0.w = x, d3.w = y in the original's buffer (with the fine scroll),
-; d1.w = BLTSIZE, a2 = graphics, a3 = mask; DrawKey = its call, a0, a3.  Not
-; drawn now: put on this game frame's draw list, with its place in the level
-; (x + ScrollX - FineScrollX) and its key, for the two pictures (Render).
+; DispRecObj, DispRecBob: a BOB in a game frame, not drawn now: put on this
+; game frame's draw list (DrawPtr) with its place in the level and its key,
+; for the two pictures (Render).
+; DispRecObj: from DrawObjClip (display.s; ObjAnimDraw): a0 = the object,
+; d1.w = BLTSIZE, a2 = graphics, a3 = mask.  The key: ObjAnimDraw and the
+; object (its parts drawn in a row counted in D_ORD).  Uses d0, d2, d4, a3.
 ;==============================================================================
-DispClipBlit:
-                movem.l d2/a0-a1,-(a7)
-                movea.l (DrawNow).l,a0
-                move.w  (DrawCount).l,d2
-                cmp.w   #MAXDRAW,d2
-                bcc.b   .full
-                addq.w  #1,(DrawCount).l
-                mulu.w  #D_SIZE,d2
-                adda.l  d2,a0
-                lea.l   (DrawKey).l,a1
-                move.l  (a1)+,D_CALL(a0)
-                move.l  (a1)+,D_A0(a0)
-                move.l  (a1)+,D_A3(a0)
-                clr.w   D_ORD(a0)
-                tst.w   d2                      ; the same key as the draw before: its
-                beq.b   .first                  ;  next one (a beam's or a laser's parts)
-                move.l  D_CALL-D_SIZE(a0),d2
-                cmp.l   D_CALL(a0),d2
-                bne.b   .first
-                move.l  D_A0-D_SIZE(a0),d2
-                cmp.l   D_A0(a0),d2
-                bne.b   .first
-                move.l  D_A3-D_SIZE(a0),d2
-                cmp.l   D_A3(a0),d2
-                bne.b   .first
-                move.w  D_ORD-D_SIZE(a0),d2
+DispRecObj:
+                move.l  a3,d4                   ; (the mask)
+                movea.l (DrawPtr).l,a3
+                cmpa.l  (DrawEnd).l,a3
+                bcc.b   .r
+                moveq   #0,d2                   ; D_ORD: 0, or the next part of the
+                cmpa.l  (DrawNow).l,a3          ;  object drawn just before
+                beq.b   .k
+                cmpa.l  D_A0-D_SIZE(a3),a0
+                bne.b   .k
+                cmpi.l  #ObjAnimDraw,D_CALL-D_SIZE(a3)
+                bne.b   .k
+                move.w  D_ORD-D_SIZE(a3),d2
                 addq.w  #1,d2
-                move.w  d2,D_ORD(a0)
-.first:         sub.w   (FineScrollX).l,d0
+.k:             move.l  #ObjAnimDraw,(a3)+      ; D_CALL
+                move.l  a0,(a3)+                ; D_A0
+                clr.l   (a3)+                   ; D_A3
+                move.w  d2,(a3)+                ; D_ORD
+                move.w  $A(a0),d0
                 add.w   (ScrollX).l,d0
-                move.w  d0,D_X(a0)
-                sub.w   (FineScrollY).l,d3
+                move.w  d0,(a3)+                ; D_X, in the level
+                move.w  $C(a0),d0
+                add.w   (ScrollY).l,d0
+                move.w  d0,(a3)+                ; D_Y
+                move.w  d1,(a3)+                ; D_SIZE_W
+                move.l  a2,(a3)+                ; D_GFX
+                move.l  d4,(a3)+                ; D_MASK
+                move.l  a3,(DrawPtr).l
+.r:             rts
+
+; DispRecBob: from BlitBobClip (display.s; BlitBob, jumped to: (a7) is its
+; caller): d0.w, d3.w = x, y (without the fine scroll), d1.w = BLTSIZE,
+; a1 = graphics, a2 = mask.  The key: the call and the shot, beam or
+; laser's slot, in a0 - or for an enemy bullet in a3 (the others leave a3
+; as it happens to be: a laser segment's is the segment before's bounce);
+; a caller's parts drawn in a row counted in D_ORD (a beam's segments).
+; Keeps all but d0, d3, d4, as BlitBob did.
+DispRecBob:
+                move.l  a4,-(a7)
+                movea.l (DrawPtr).l,a4
+                cmpa.l  (DrawEnd).l,a4
+                bcc.w   .r
+                add.w   (ScrollX).l,d0
+                move.w  d0,D_X(a4)              ; in the level
                 add.w   (ScrollY).l,d3
-                move.w  d3,D_Y(a0)
-                move.w  d1,D_SIZE_W(a0)
-                move.l  a2,D_GFX(a0)
-                move.l  a3,D_MASK(a0)
-.full:          movem.l (a7)+,d2/a0-a1
+                move.w  d3,D_Y(a4)
+                move.w  d1,D_SIZE_W(a4)
+                move.l  a1,D_GFX(a4)
+                move.l  a2,D_MASK(a4)
+                move.l  4(a7),d4                ; the call
+                move.l  d4,D_CALL(a4)
+                move.l  a0,D_A0(a4)
+                clr.l   D_A3(a4)
+                cmp.l   #UpdateEnemyBullets,d4
+                bcs.b   .ord
+                cmp.l   #DirectionTo,d4
+                bcc.b   .ord
+                clr.l   D_A0(a4)                ; (an enemy bullet: a3)
+                move.l  a3,D_A3(a4)
+.ord:           moveq   #0,d0
+                cmpa.l  (DrawNow).l,a4
+                beq.b   .o
+                cmp.l   D_CALL-D_SIZE(a4),d4
+                bne.b   .o
+                move.l  D_A0(a4),d3
+                cmp.l   D_A0-D_SIZE(a4),d3
+                bne.b   .o
+                move.l  D_A3(a4),d3
+                cmp.l   D_A3-D_SIZE(a4),d3
+                bne.b   .o
+                move.w  D_ORD-D_SIZE(a4),d0
+                addq.w  #1,d0
+.o:             move.w  d0,D_ORD(a4)
+                lea.l   D_SIZE(a4),a4
+                move.l  a4,(DrawPtr).l
+.r:             movea.l (a7)+,a4
                 rts
 
 ;==============================================================================
@@ -719,6 +793,10 @@ DispFrameDone:
                 raster  RASTER_WAIT
 .shown:         tst.b   (FrameReady).l          ; the last picture shown first (the
                 bne.b   .shown                  ;  logic ran ahead of it: LoopWaitHook)
+                move.l  (DrawPtr).l,d0          ; this game frame's draws
+                sub.l   (DrawNow).l,d0
+                divu.w  #D_SIZE,d0
+                move.w  d0,(DrawCount).l
                 tst.b   (TickPending).l
                 beq.w   .again
                 clr.b   (TickPending).l
@@ -753,10 +831,13 @@ DispFrameDone:
                 bsr.w   Render                  ; this game frame's
                 raster  RASTER_WAIT
                 move.l  (DrawNow).l,d0          ; its list is the last one now
-                move.l  (DrawPrev).l,(DrawNow).l
+                move.l  (DrawPrev).l,a0
+                move.l  a0,(DrawNow).l
+                move.l  a0,(DrawPtr).l
+                lea.l   MAXDRAW*D_SIZE(a0),a0
+                move.l  a0,(DrawEnd).l
                 move.l  d0,(DrawPrev).l
                 move.w  (DrawCount).l,(DrawPrevCount).l
-                clr.w   (DrawCount).l
                 bra.b   .set
 .again:         movea.l (DrawPrev).l,a0         ; the last picture again
                 move.w  (DrawPrevCount).l,d6

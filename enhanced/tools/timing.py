@@ -35,8 +35,9 @@ CHAN_CYCLES = {0: 2, 1: 2, 2: 2, 3: 3, 4: 4}
 
 
 class Machine:
-    def __init__(self, n, cheat=4):
+    def __init__(self, n, cheat=4, fixed=False):
         self.n = n
+        self.fixed = fixed
         mc = self.mc = m68.Machine(m68.CPUType.M68000, 512)
         self.cpu, self.mem = mc.cpu, mc.mem
         self.g = syms('game_low.bin.lst')
@@ -105,6 +106,11 @@ class Machine:
         mem.w16(fd, 0xA000 | self.traps.alloc(done))
         self.INT_END = 0x400
         mem.w16(self.INT_END, 0xA000 | self.traps.alloc(int_end))
+        if fixed:   # the same game whatever the timing: Random's VHPOSR reads made constant
+            r = g['Random']
+            for a in range(r, r + 24, 2):
+                if mem.r16(a) == 0x3439 and mem.r32(a + 2) == 0xDFF006:
+                    mem.w16(a, 0x7400); mem.w16(a + 2, 0x4E71); mem.w16(a + 4, 0x4E71)
         self.cpu.w_sr(0x2700)
         self.cpu.w_reg(m68.Register.A7, 0x466E)
         self.cpu.w_reg(m68.Register.A6, CUSTOM)
@@ -143,7 +149,8 @@ class Machine:
         if a == 0xBFE901: return (line // 313) >> 8 & 0xFF
         if a == 0xBFD700: return 0
         if a == 0xBFE001:                           # fire (port 2), pressed in bursts
-            return 0x7F if self.autofire and (self.t // VBL) % 4 < 2 else 0xFF
+            k = len(self.frame_done) if self.fixed else self.t // VBL
+            return 0x7F if self.autofire and k % 4 < 2 else 0xFF
         return 0xFF
 
     # custom chips
@@ -246,8 +253,8 @@ class Machine:
             self.interrupt(0x10)
 
 
-def measure(n, frames=250, skip=150):
-    mc = Machine(n)
+def measure(n, frames=250, skip=150, fixed=False):
+    mc = Machine(n, fixed=fixed)
     mc.vbls(skip * 2)
     t0, f0, i0, b0 = mc.t, len(mc.flips), mc.int_cycles, mc.blit_cycles
     d0 = len(mc.frame_done)
@@ -299,4 +306,4 @@ if __name__ == '__main__':
     if '--skip' in sys.argv:
         skip = int(sys.argv[sys.argv.index('--skip') + 1]); args.remove(str(skip))
     for n in [int(a) for a in args] or range(1, 9):
-        report(measure(n, frames, skip))
+        report(measure(n, frames, skip, '--fixed' in sys.argv))

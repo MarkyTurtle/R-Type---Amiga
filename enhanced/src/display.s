@@ -55,10 +55,8 @@ DrawObjClip:
                 movea.l a3,a2
 .g:             tst.b   (DispMode).l
                 beq.w   ClipBlit
-                move.l  #ObjAnimDraw,(DrawKey).l    ; (in play: to the scroller, which
-                move.l  a0,(DrawKey+4).l            ;  draws it later; the object is its
-                clr.l   (DrawKey+8).l               ;  key from frame to frame)
-                jmp     (DJ_CLIPBLIT).l
+                jmp     (DJ_RECOBJ).l           ; (in play: onto the scroller's draw list,
+                                                ;  drawn later; the object is its key)
 .r:             rts
 
 ;------------------------------------------------------------------------------
@@ -66,29 +64,17 @@ DrawObjClip:
 ; d1 = BLTSIZE.
 ;------------------------------------------------------------------------------
 BlitBobClip:
+                tst.b   (DispMode).l            ; (in play: onto the scroller's draw list,
+                bne.b   .rec                    ;  drawn later)
                 movem.l d1-d2/a2-a3,-(a7)       ; (BlitBob kept them)
-                tst.b   (DispMode).l
-                beq.b   .k
-                move.l  16(a7),(DrawKey).l      ; (in play: the key from frame to frame is
-                move.l  a0,(DrawKey+4).l        ;  the call and the shot, beam or laser's
-                clr.l   (DrawKey+8).l           ;  slot, in a0 - or for an enemy bullet in
-                cmpi.l  #UpdateEnemyBullets,16(a7)  ;  a3 (and the others leave a3 as it
-                bcs.b   .k                      ;  happens to be: a laser segment's is the
-                cmpi.l  #DirectionTo,16(a7)     ;  segment before's bounce)
-                bcc.b   .k
-                clr.l   (DrawKey+4).l
-                move.l  a3,(DrawKey+8).l
-.k:             add.w   (FineScrollX).l,d0
+                add.w   (FineScrollX).l,d0
                 add.w   (FineScrollY).l,d3
                 movea.l a2,a3                   ; mask
                 movea.l a1,a2                   ; graphics
-                tst.b   (DispMode).l
-                beq.b   .old
-                jsr     (DJ_CLIPBLIT).l         ; (in play: the scroller's buffers)
-                bra.b   .done
-.old:           bsr.b   ClipBlit
-.done:          movem.l (a7)+,d1-d2/a2-a3
+                bsr.b   ClipBlit
+                movem.l (a7)+,d1-d2/a2-a3
                 rts
+.rec:           jmp     (DJ_RECBOB).l
 
 ;------------------------------------------------------------------------------
 ; ClipBlit: d0.w = x, d3.w = y (buffer pixels and lines), d1.w = BLTSIZE

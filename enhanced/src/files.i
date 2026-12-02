@@ -65,10 +65,11 @@ DISP_LOAD       equ     $7A100          ; loaded there (under the MFM buffer and
 DJ_DRAWMAP      equ     DISP_ORG+0
 DJ_SETBPL       equ     DISP_ORG+6
 DJ_ENTER        equ     DISP_ORG+12
-DJ_CLIPBLIT     equ     DISP_ORG+18
+DJ_RECBOB       equ     DISP_ORG+18     ; BlitBob in play: onto the draw list
 DJ_LEAVE        equ     DISP_ORG+24
 DJ_FRAME        equ     DISP_ORG+30
 DJ_FRAMEDONE    equ     DISP_ORG+36
+DJ_RECOBJ       equ     DISP_ORG+42     ; ObjAnimDraw in play: onto the draw list
 DRAW_LISTS      equ     $7C400          ; in play: the draw lists (the MFM buffer's place,
                                         ;  used only while loading)
 
