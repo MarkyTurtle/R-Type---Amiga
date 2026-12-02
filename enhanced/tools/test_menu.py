@@ -98,6 +98,31 @@ def main():
         if png: t.png(os.path.join(png, 'title_now_%s.png' % page.split()[0]))
         t.frames(3, '', False); t.press('', True)
         check(t.started, '  then fire starts the game')
+    # fire while the credits or the high-score table are typed out (pressed from a hook on
+    # PrintString: here the typing happens within one frame)
+    from unicorn import UC_HOOK_CODE
+    from screen import CIAA_PRA
+    for page, st in (('credits', g['St_ShowCredits']), ('high scores', g['St_ShowHighScores'])):
+        load(); t.frames(t.var('TitleDelay', 2) + 2)
+        for _ in range(3000):
+            if state() == st and t.r8(g['TitleFadeSteps']) == 0: break
+            t.frames(1)
+        seen = []
+        def typing(uc, addr, size, ud, st=st):
+            if state() == st and t.r8(g['TitleFadeSteps']) == 0xFF:
+                seen.append(1)
+                if len(seen) == 40: t.w8(CIAA_PRA, 0x7F)
+        h = t.u.hook_add(UC_HOOK_CODE, typing, begin=g['PrintString'], end=g['PrintString'])
+        for _ in range(10):                         # (the fade's last step waits 4 frames)
+            t.frames(1)
+            if seen: break
+        t.u.hook_del(h)
+        same = scr()
+        check(len(seen) >= 40 and not t.started and t.r8(m['MenuPage']) == 1
+              and state() == g['St_ShowCredits'] and same[0] == ref[0] and same[1] == ref[1],
+              'fire while the %s are typed: the finished title at once' % page)
+        t.frames(3, '', False); t.press('', True)
+        check(t.started, '  then fire starts the game')
 
     # the options page
     load(); t.press('D'); t.press('', True)

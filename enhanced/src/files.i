@@ -39,6 +39,7 @@ MENU_ORG        equ     $7F600
 MENU_LIMIT      equ     $80000
 MJ_FRAME        equ     MENU_ORG+0      ; TitleLoop, every frame: Z set = start the game
 MJ_TITLETEXT    equ     MENU_ORG+6      ; St_TitleText: a4 = the title's text list
+MJ_TYPEFIRE     equ     MENU_ORG+12     ; fire while the credits or scores are typed
 MJ_PRINTFIRE    equ     RES_ORG+0       ; PrintString: fire speeds the typing up
 MJ_NEWGAME      equ     RES_ORG+6       ; NewGame: the start stage
 MJ_LOSELIFE     equ     RES_ORG+12      ; ShipRespawn: infinite lives

@@ -15,9 +15,10 @@
 ;       freeplay (or "cheats on", or "trainer" for the original's own)
 ;       credit 05
 ; Up / down choose, fire selects.  Any press on the credits, the
-; high-score table or the title on its way puts the finished title and its
-; menu up at once (TitleNow; it no longer starts a game), and fire while
-; the text is typed finishes it at once.  A press keeps the title up
+; high-score table or the title on its way, and fire while the credits or
+; the table are typed out (MenuTypeFire), puts the finished title and its
+; menu up at once (TitleNow; it no longer starts a game).  Fire while the
+; title's own text is typed finishes it at once.  A press keeps the title up
 ; for another 200 frames.
 ;
 ; The options page (no time-out): up / down choose, left / right change,
@@ -43,6 +44,7 @@
 ; the jump table (MJ_FRAME, MJ_TITLETEXT in files.i)
                 jmp     (MenuFrame).l
                 jmp     (MenuTitleText).l
+                jmp     (MenuTypeFire).l
 
 ; input bits (MenuHeld, ReadInput)
 IN_UP           equ     0
@@ -124,6 +126,22 @@ TitleMenuFrame:
                 beq.b   MenuStart
                 bsr.w   OpenOptions
                 bra.w   MenuNoStart
+
+; MenuTypeFire: from MenuPrintFire (resident.s), fire while a page's text
+; is typed.  On the credits and the high-score table (not the title's own
+; text, nor the table before a name is entered) the typing is left, as the
+; original left it for a game (the stack as TitleSequence had it), and the
+; title's menu goes up at once; otherwise it returns.
+MenuTypeFire:
+                tst.b   (MenuPage).l
+                bne.b   .r                      ; PG_ATTRACT only
+                cmpi.l  #St_HighScore,(TitleState).l
+                beq.b   .r
+                movea.l (TitleStack).l,a7
+                lea.l   (CUSTOM).l,a6
+                bsr.w   TitleNow
+                jmp     (TitleNextFrame).l
+.r:             rts
 
 MenuStart:
                 movem.l (a7)+,d0-d7/a0-a6

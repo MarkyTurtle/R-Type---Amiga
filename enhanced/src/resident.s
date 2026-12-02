@@ -56,15 +56,18 @@ LoadTitle:
 ;==============================================================================
 ; MenuPrintFire: from PrintString, before each character, in place of its
 ; fire test (which left the title from the middle of the typing).  On the
-; title, fire now types the rest of the text at once.  Returns Z clear.
+; title, fire now types the rest of the text at once, and on the credits
+; and the high-score table it puts the title's menu up (MJ_TYPEFIRE, which
+; doesn't return then).  Returns Z clear.
 ;==============================================================================
 MenuPrintFire:
                 tst.b   (MenuInTitle).l
                 beq.b   .r
                 btst.b  #7,(CIAA_PRA).l
                 bne.b   .fast
-                st.b    (MenuFast).l
                 bset.b  #RES_IN_FIRE,(MenuHeld).l   ; (not a press for the menu)
+                jsr     (MJ_TYPEFIRE).l
+                st.b    (MenuFast).l
 .fast:
                 tst.b   (MenuFast).l
                 beq.b   .r

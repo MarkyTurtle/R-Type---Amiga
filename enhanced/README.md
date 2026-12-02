@@ -301,8 +301,10 @@ credits, the high-score table or the title on its way puts the finished title an
 at once (fire no longer starts a game from there). `TitleNow` (`menu.s`) runs the R-TYPE
 letters' 170 or so steps without drawing them, draws them once, copies that screen to the shown
 one, prints the text without the typing delay and does the wipe, all in one frame (about a
-seventh of a second on an A500). Fire while the title's text is typed finishes the typing at
-once.
+seventh of a second on an A500). Fire while the credits or the table are still being typed out
+does the same (`MenuTypeFire`, through `MJ_TYPEFIRE` from the typing's fire test, leaving the
+typing as the original left it for a game). Fire while the title's own text is typed finishes
+the typing at once.
 
 **Options** (no time-out; up / down choose, left / right or fire change):
 
