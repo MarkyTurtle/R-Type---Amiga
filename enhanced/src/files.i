@@ -56,6 +56,8 @@ MJ_LOADDISP     equ     RES_ORG+72      ; LoadLevel: the scroller's file
 MJ_SWAP         equ     RES_ORG+78      ; SwapScreens (jmp): every frame
 MJ_FRAMEDONE    equ     RES_ORG+84      ; FrameDone (jmp): the frame drawn
 MJ_LOOPWAIT     equ     RES_ORG+90      ; MainLoop: Z clear = the last picture not shown yet
+MJ_POOLPOP      equ     RES_ORG+96      ; ObjPoolPop (jmp): a spare object when none is free
+MJ_INSERT       equ     RES_ORG+102     ; ObjInsert (jmp): but not the spare
 DISP_ORG        equ     $7DE00          ; the scroller (scroller.s), in play only: past the
 DISP_LIMIT      equ     $80000          ;  draw lists, in the MFM buffer's, the high scores'
                                         ;  and the title menu's places (all free in play)

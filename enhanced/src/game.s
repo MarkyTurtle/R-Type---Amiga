@@ -1606,17 +1606,23 @@ WaitBlit:
                 btst.b  #$6,$2(a6)
                 bne.b   WaitBlit
                 rts
-; ObjPoolPop: a0 = the next free object (0 if none), off FreeObjects.
+; ObjPoolPop: a0 = the next free object, off FreeObjects.  With none left
+; the original left a0 as it was - the object being updated, in use - and
+; the caller set it up again and put it on the active list a second time,
+; which then went round for ever (enemies left alive with the ship
+; invincible: all 41 in use).  Enhanced: a spare object then, never on a
+; list (resident.s PoolPopHook; ObjInsert leaves it out).
 ObjPoolPop:
-                move.l  d0,-(a7)
-                move.l  (FreeObjects).l,d0
-                beq.b   .0127e
-                movea.l d0,a0
-                move.l  (a0),d0
-                move.l  d0,(FreeObjects).l
-.0127e:
-                move.l  (a7)+,d0
-                rts
+                jmp     (MJ_POOLPOP).l              ; (enhanced: move.l d0,-(a7); move.l
+                nop                                 ;  FreeObjects,d0; beq.b .0127e; movea.l
+                nop                                 ;  d0,a0; move.l (a0),d0; move.l d0,
+                nop                                 ;  FreeObjects; .0127e: move.l (a7)+,d0;
+                nop                                 ;  rts)
+                nop
+                nop
+                nop
+                nop
+                nop
 ObjUnlink:
                 clr.w   $A(a0)
                 movea.l (PrevObject).l,a1
@@ -1634,8 +1640,10 @@ ObjKillSelf:
 
 ; ObjInsert: insert a0 into the active list by priority (byte 4)
 ObjInsert:
-                movem.l d0-d1/a0-a2,-(a7)
-                move.l  (ActiveObjects).l,d0
+                jmp     (MJ_INSERT).l               ; (enhanced: movem.l d0-d1/a0-a2,-(a7);
+                nop                                 ;  move.l ActiveObjects,d0 - but not the
+                nop                                 ;  pool's spare object: InsertHook)
+ObjInsertGo:
                 beq.b   .012d0
                 move.b  $4(a0),d1
                 movea.l d0,a1

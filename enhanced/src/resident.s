@@ -36,6 +36,8 @@
                 jmp     (SwapHook).l
                 jmp     (FrameDoneHook).l
                 jmp     (LoopWaitHook).l
+                jmp     (PoolPopHook).l
+                jmp     (InsertHook).l
 
 RES_IN_FIRE     equ     4               ; (menu.s: IN_FIRE)
 
@@ -215,6 +217,38 @@ FrameDoneHook:
                 jmp     (DJ_FRAMEDONE).l
 .o:             st.b    (FrameReady).l
                 jmp     (FrameDone+6).l
+
+; PoolPopHook: ObjPoolPop (jumped to): a0 = the next free object, off
+; FreeObjects; with none left, PoolSpare, which is never on a list
+; (InsertHook leaves it out), so the new object just isn't there.  The
+; original left a0 as it was then (the object being updated, in use), and
+; the caller set that up again and put it on the active list a second time:
+; the list went round for ever.  It takes all 41 objects in use - enemies
+; left alive, as with the ship invincible (level 7 at frame 5697 in the
+; emulator; very likely the crash at stage 1's boss).
+PoolPopHook:
+                move.l  d0,-(a7)
+                move.l  (FreeObjects).l,d0
+                beq.b   .none
+                movea.l d0,a0
+                move.l  (a0),(FreeObjects).l
+                move.l  (a7)+,d0
+                rts
+.none:          lea.l   (PoolSpare).l,a0
+                move.l  (a7)+,d0
+                rts
+
+; InsertHook: ObjInsert (jumped to), its first two moves - but not the spare
+InsertHook:
+                cmpa.l  #PoolSpare,a0
+                beq.b   .r
+                movem.l d0-d1/a0-a2,-(a7)
+                move.l  (ActiveObjects).l,d0
+                jmp     (ObjInsertGo).l         ; (its beq on the move's flags)
+.r:             rts
+
+PoolSpare:      ds.b    $3E                     ; (an object: $3E bytes)
+                even
 
 ; LoopWaitHook: MainLoop, in place of its tst.b FrameReady (Z set: go on).
 ; In play the main loop doesn't wait for the last picture to be shown: the

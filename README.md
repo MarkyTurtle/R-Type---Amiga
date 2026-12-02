@@ -45,7 +45,7 @@ Stage 1's full map and the R-9's tilt frames, rendered straight from the disk da
 - [x] Level B (the tiles, map, music and graphics) as sources: labelled blocks that level A points into by label, so both can be assembled anywhere
 - [x] Enhanced version: AmigaDOS disk, file cache, title menu and cheats, A1200 support; every level checked frame by frame against the original in an emulator, and played through in WinUAE
 - [x] Enhanced display: the corkscrew scroller, clipped BOBs and 50 Hz with run-ahead; the screen checked against the original's drawing code in an emulator, and played through on an A500 and an A1200
-- [ ] Still open: more 50 Hz on the busiest stages, the invincibility crash at stage 1's boss, the music players' disassembly; low priority: CD32 pad support – see [TODO.md](original/docs/TODO.md)
+- [ ] Still open: more 50 Hz on the busiest stages, the music players' disassembly; low priority: CD32 pad support – see [TODO.md](original/docs/TODO.md)
 
 ## Game data
 

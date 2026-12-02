@@ -397,6 +397,7 @@ reaches them through jump tables at `RES_ORG` and `MENU_ORG` (`MJ_*` in `files.i
 | `MJ_NEWGAME` | `NewGame`'s `move.l #LevelTable,LevelTablePtr` | the start stage; notes whether the game has cheats |
 | `MJ_LOSELIFE` | `ShipRespawn`'s `subq.w #1,Lives` | infinite lives |
 | `MJ_SHIPHIT` | the three `st.b ShipHit` (an enemy or bullet, a solid map cell, the ship touching a non-power-up) | invincibility |
+| `MJ_POOLPOP`, `MJ_INSERT` | `ObjPoolPop`, `ObjInsert` | a fix: with all 41 objects in use the original put one on the active list twice and hung (invincibility, enemies left alive); now a spare object that is never on a list |
 | `MJ_WEAPONS` | the end of `ResetShipWeapons` | full weapons, when called from `SpawnShip` (`SpawnShipArmed`) |
 | `MJ_SCORE` | `St_HighScore`'s `move.l Score,d0` | 0 after a game with cheats, so it gets no place |
 | `MJ_LOADTITLE` | `LoadShared` | the title file, then the title menu |
