@@ -16,7 +16,7 @@ itself is the original's, with:
 
 Status (Dec 2026): all of this is on `main`, and the game has been played through on an A500 and
 an A1200. Next, in `../original/docs/TODO.md` section 7: the rest of *More 50 Hz* (cheaper BOB
-set-up and blits, a blitter queue, a third buffer), then, low priority, CD32 pad support.
+set-up and blits, a third buffer; a blitter queue later), then, low priority, CD32 pad support.
 
 ```sh
 python3 -I enhanced/tools/build.py       # -> enhanced/build/rtype.adf
@@ -27,6 +27,9 @@ python3 -I enhanced/tools/level_run.py   # every level against the original, fra
 python3 -I enhanced/tools/screen_compare.py  # the screen against the original drawing code's
 python3 -I enhanced/tools/playthrough.py    # deaths, game overs, stage clears: the layouts
 python3 -I enhanced/tools/timing.py      # each level's frame time, in 68000 cycles
+                                         #  (--fixed: the same game whatever the timing)
+python3 -I enhanced/tools/misses.py 3 7  # after build.py --raster: the game frames without
+                                         #  an in-between picture, and where their time goes
                                          #  (picture.py: its pictures, as shown, for checking by eye)
 ```
 
@@ -166,8 +169,11 @@ place of `btst`, the same size): `level8.s` under `ENHANCED`, which `tools/build
 
 The original redraws the whole background, 20 x 13 tiles, into the back buffer every frame:
 about 128K cycles of each 25 Hz frame (90% of a PAL frame) on every stage. `src/scroller.s`
-draws only what changes. It's a file of its own (about 2.4K, with 50 Hz), loaded with every level to
-`$7F600`, the top of memory, which is free during play. It's used from `StartLevel` until the
+draws only what changes. It's a file of its own (about 2.7K, with 50 Hz; room for 8.7K), loaded
+with every level. It runs at `$7DE00`, past its draw lists, in the byte loader's MFM buffer and
+the title's places, all free in play. As the MFM buffer is in use while the file loads, it is
+loaded to `$7A100` (under the draw lists, above every level's data) and `LoadDisplay` copies it
+up; nothing more loads until the next stage. It's used from `StartLevel` until the
 next stage-clear, game-over or ending text, or the title. Those screens keep the original's
 layout (the hook in `ClearPlayfield` switches between the two).
 
@@ -244,6 +250,16 @@ display now gets a new picture every frame, as in NZS:
   for the in-between picture, there's only the game frame's own, held for two frames, as the
   original shows every picture. If an in-between picture is late after all, the game frame's own
   is drawn over it. The game stays at 25 game frames a second either way.
+- **Cheaper drawing** (Dec 2026). The map scan compares the shown cells two at a time, a long
+  compare in a `dbne` loop, and steps its row pointers on (16K a game frame down to about 5K).
+  Draws are recorded where they are made, through a running pointer (`DispRecObj`,
+  `DispRecBob`), instead of through a shared key and a `mulu`. `RenderMid` clips and blits each
+  BOB itself, with no call or `movem` per BOB, and writes the restore rectangle in place. Every
+  picture is the same as before, frame for frame. In `timing.py --fixed` (the same game whatever
+  the timing) the busy stages went from 90.2/94.0/97.0% of PAL frames with a new picture
+  (stages 3/5/7) to 95.7/98.2/99.7%, and the others stay at 100%. What is left on stage 3 is
+  mostly blitter time (`tools/misses.py`): a busy picture is about 41K of BOB blits and 22K of
+  restores, much of it the enemy bullets.
 - **Run-ahead.** Once a game frame's own picture is drawn, the next game frame's logic starts at
   once, while that picture waits for its flip (`LoopWaitHook` lets the main loop go on in play;
   `DispFrameDone` waits for the flip before it draws). The picture is in the other buffer, and
@@ -391,8 +407,8 @@ space (`src/cheats.s`).
 | `$49D48–` | `resident.s` (cheats), up to `$4A2E3` |
 | `$4A2E4–` | the level: part A, then part B (level 4 also copies its map just past its end, 4.4K) |
 | up to `$7C3FF` | **free**: one block |
-| `$7C400–$7DD89` | in play: the two draw lists, the in-between picture's list, the copper's detour and the scroller's variables (the MFM buffer's place, used only while loading) |
-| `$7F600–$7FF7F` | in play: the scroller (`scroller.s`); on the title, the title menu |
+| `$7C400–$7DD95` | in play: the two draw lists, the in-between picture's list, the copper's detour and the scroller's variables (the MFM buffer's place, used only while loading) |
+| `$7DE00–$7E8E3` | in play: the scroller (`scroller.s`, room up to `$7FFFF`); loaded to `$7A100` with each level and copied up. On the title: the MFM buffer's end, the high scores' buffer (`$7F400`), the title menu (`$7F600`) |
 
 Free above each level in play, up to the draw lists (`build.py` prints it):
 

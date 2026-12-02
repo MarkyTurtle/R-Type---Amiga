@@ -12,11 +12,12 @@ import os, sys, collections, statistics
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 LOGIC, SCAN, MID, NOW, WAIT = 0xC00, 0xCC0, 0x0C0, 0x00F, 0x000
+FIXED = '--fixed' in sys.argv
 PHASE = {LOGIC: 'logic', SCAN: 'logic', MID: 'mid', NOW: 'own', WAIT: 'wait'}
 
 
 def main():
-    args = [a for a in sys.argv[1:]]
+    args = [a for a in sys.argv[1:] if a != '--fixed']
     frames, build = 600, None
     if '--frames' in args:
         i = args.index('--frames'); frames = int(args[i + 1]); del args[i:i + 2]
@@ -49,7 +50,7 @@ def run(timing, n, frames, skip=150):
                 self.samples = collections.Counter()
                 self.phase_samples.append((self.tick, PHASE.get(v, '?'), self.samples))
 
-    mc = M(n)
+    mc = M(n, fixed=FIXED)
     assert mc.mem.r16(mc.g['CopperList']) is not None
     mc.vbls(skip * 2)
     mc.sample = True
