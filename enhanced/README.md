@@ -3,26 +3,38 @@
 The game on an ordinary **AmigaDOS disk**, in the old file system (OFS, `DOS\0`): the only kind Kickstart 1.3 boots and reads. The original's custom long tracks are replaced
 by files that Workbench can list, copy and check. They are read with the
 [4489_byteloader](https://github.com/MarkyTurtle/4489_byteloader) and packed with ZX0. The game
-itself is the original's, with a **title menu** and **cheats** (below), a file cache in any
-spare memory, and fixes so that it runs on a 68020 or later (the A1200). Next on the plan, in
-`../original/docs/TODO.md` section 7: a faster display (the corkscrew scroller and 50 Hz), then
-CD32 pad support.
+itself is the original's, with:
+
+- a **title menu** and **cheats** (below); a press on the credits or the high scores goes
+  straight back to the menu;
+- a file cache in any spare memory;
+- fixes so that it runs on a 68020 or later (the A1200);
+- a faster display: the **corkscrew scroller** draws only what changes (a game frame takes about
+  half as long), BOBs are clipped at the screen's edges, and the display runs at **50 Hz**. An
+  in-between picture goes between the game's 25 Hz frames, and with **run-ahead** there's a new
+  picture in 96-100% of PAL frames on every stage.
+
+Status (Dec 2026): all of this is on `main`, and the game has been played through on an A500 and
+an A1200. Next, in `../original/docs/TODO.md` section 7: CD32 pad support, and the rest of *More
+50 Hz* (a third buffer, a blitter queue, cheaper BOB set-up).
 
 ```sh
 python3 -I enhanced/tools/build.py       # -> enhanced/build/rtype.adf
+python3 -I enhanced/tools/build.py --raster  # -> rtype_raster.adf: the raster time in colours
 python3 -I enhanced/tools/test_disk.py   # the disk code in a 68000 emulator against that disk
 python3 -I enhanced/tools/test_menu.py   # the title menu and the cheats in the emulator
 python3 -I enhanced/tools/level_run.py   # every level against the original, frame by frame
 python3 -I enhanced/tools/screen_compare.py  # the screen against the original drawing code's
 python3 -I enhanced/tools/playthrough.py    # deaths, game overs, stage clears: the layouts
 python3 -I enhanced/tools/timing.py      # each level's frame time, in 68000 cycles
+                                         #  (picture.py: its pictures, as shown, for checking by eye)
 ```
 
 You need vasm (`VASM`), [salvador](https://github.com/emmanuel-marty/salvador) (`SALVADOR`), and
 Python with `unicorn`, `capstone` and `numpy` (for the tests) and `amitools` (the build then reads
 every file back through the file system with `xdftool`; its `machine68k` is the cycle-counted
 68000 that `timing.py` uses). The GitHub Action builds the disk, runs the tests and attaches
-`rtype.adf` to the run as **R-Type-enhanced-adf**.
+`rtype.adf` to the run as **R-Type-enhanced-adf**, and the raster-time disk as well.
 
 ## The disk
 
@@ -154,7 +166,7 @@ place of `btst`, the same size): `level8.s` under `ENHANCED`, which `tools/build
 
 The original redraws the whole background, 20 x 13 tiles, into the back buffer every frame:
 about 128K cycles of each 25 Hz frame (90% of a PAL frame) on every stage. `src/scroller.s`
-draws only what changes. It's a file of its own (about 1.2K), loaded with every level to
+draws only what changes. It's a file of its own (about 2.4K, with 50 Hz), loaded with every level to
 `$7F600`, the top of memory, which is free during play. It's used from `StartLevel` until the
 next stage-clear, game-over or ending text, or the title. Those screens keep the original's
 layout (the hook in `ClearPlayfield` switches between the two).
@@ -372,25 +384,28 @@ space (`src/cheats.s`).
 | `$000A4–$05DE3` | the engine (code, variables, stack, disk code, file table) |
 | `$05DE4–$05FFF` | free (540 bytes) |
 | `$06000–$2D1B9` | the `$6000` graphics block (its last 950 bytes lie under screen A) |
-| `$2D1BA–$48BB9` | screens A and B |
+| `$2D1BA–$48BB9` | the original's screens A and B; in play the scroller's three buffers (`$2D1BA–$4721D`), `SHADOW` and the two rectangle lists (to `$47A3F`), the rest unused |
 | `$48BBA–$490A1` | line-offset tables |
 | `$490A2–$49359` | sprite buffers, Bit trail buffers |
 | `$4935A–$49D47` | the object table: 41 objects (see `InitObjects`) |
 | `$49D48–` | `resident.s` (cheats), up to `$4A2E3` |
 | `$4A2E4–` | the level: part A, then part B (level 4 also copies its map just past its end, 4.4K) |
-| up to `$7FFFF` | **free**: one block |
+| up to `$7C3FF` | **free**: one block |
+| `$7C400–$7DD89` | in play: the two draw lists, the in-between picture's list, the copper's detour and the scroller's variables (the MFM buffer's place, used only while loading) |
+| `$7F600–$7FF7F` | in play: the scroller (`scroller.s`); on the title, the title menu |
 
-Free above each level in play (`build.py` prints it):
+Free above each level in play, up to the draw lists (`build.py` prints it):
 
 | Stage | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 |
 |---|---|---|---|---|---|---|---|---|
-| from | `$78639` | `$7070A` | `$6ED70` | `$6E772` | `$66B1E` | `$63140` | `$6FC21` | `$65E20` |
-| free | 30.4K | 62.2K | 68.6K | 70.1K | 101.2K | 115.7K | 65.0K | 104.5K |
+| from | `$78639` | `$7070A` | `$6ED70` | `$6E772` | `$66B1E` | `$63140` | `$6FC3B` | `$65E20` |
+| free | 15.4K | 47.2K | 53.6K | 55.1K | 86.2K | 100.7K | 49.9K | 89.5K |
 
 On the title the top block holds the title music, the high-score save buffers, the byte
-loader's MFM buffer (`$7C400–$7F3FF`, while loading) and the title menu (`$7F600`). In play all
-of it is free; the MFM buffer is used again when the next stage loads, so anything kept there
-must be rebuilt after `LoadLevel`.
+loader's MFM buffer (`$7C400–$7F3FF`, while loading) and the title menu (`$7F600`). In play the
+scroller (loaded with each level) takes `$7F600` and its draw lists the MFM buffer's place; they
+are only needed in play, and the MFM buffer is used again when the next stage loads, so the
+scroller sets them all up again at each level's start (`DispEnter`). The rest is free.
 
 ## The test
 
@@ -417,18 +432,32 @@ in memory, the menu and the cheats at `MENU_ORG` and `RES_ORG`) with `tools/scre
 blitter (the title letters are BOBs), the frame swap done in Python, and the joystick. It
 checks the title's menu, the time-out, presses on the credits, typing cut short by fire, every
 item on the options page, each cheat's hook, and that nothing on the title writes over
-`resident.s`. (That check found the 41st object at `$49D0A`.) `--png DIR` saves the title and options screens.
+`resident.s`. A press on the credits, the high scores or the arriving title, and fire while
+the credits or the table are typed, must give both screens byte for byte as the title reached
+the usual way. (That check found the 41st object at `$49D0A`.) `--png DIR` saves the title and options screens.
 
 `tools/level_run.py` (above, *The levels against the original*) runs every level from the
 original files and from the enhanced ones side by side; CI runs 2500 frames of each.
 
+`tools/screen_compare.py` runs a level with the scroller and with the original's drawing code
+side by side and compares the picture shown, through the copper list (CI: stage 1 for 1000
+frames, stage 3 with its vertical scroll for 600). `tools/playthrough.py` plays through deaths,
+game overs and stage clears and checks that each screen gets the right layout (the scroller on in
+play, the original's on the text screens) and that the copper list is patched and restored.
+
 `tools/timing.py` runs the levels on a cycle-counted 68000 (Musashi) inside a PAL frame: the
 game's interrupts at the vertical blank and the copper line, each blit's time with BLTPRI holding
-the CPU off the bus. It prints how long the game frames take, how many would fit 50 Hz, and each
-GameFrame routine's share. The figures are in `../original/docs/TODO.md` (*Display and drawing
-speed-ups*): the full background redraw is 90% of a PAL frame on its own.
+the CPU off the bus. It prints how long the game frames take, how many PAL frames get a new
+picture, and each routine's share. The figures are in `../original/docs/TODO.md` (*Display and
+drawing speed-ups*, *More 50 Hz*): the original's full background redraw was 90% of a PAL frame
+on its own; now 96-100% of PAL frames get a new picture. `tools/picture.py` runs the same
+machine with real blits and renders each picture as it is shown, to check by eye (the red
+helix's fix was found this way).
 
-## Checked in WinUAE
+## Checked in WinUAE and on the machines
+
+- Played through on an A500 and an A1200 (Dec 2026) with the scroller and 50 Hz; the red helix
+  fix and the title's fire button checked on the machine.
 
 - Boots from DF0 on Kickstart 1.3; all 8 stages load (using the stage skip); the high scores
   save and load back.
@@ -437,6 +466,9 @@ speed-ups*): the full background redraw is 90% of a PAL frame on its own.
   (Kickstart 1.2 and 1.3), and the A1200 (in chip memory above 512K).
 - The A1200 (68020): played through to the end, level 8's boss included.
 
-## Still to check in WinUAE
+## Still to check
 
-- Booting from DF1 with Kickstart 2.0+.
+- Run-ahead (Dec 2026) on the machines: a play-through, and the raster disk on the busy stages
+  (3, 5 and 7) to see how much 50 Hz there is with the display's own DMA, which `timing.py`
+  leaves out.
+- Booting from DF1 with Kickstart 2.0+ (WinUAE).

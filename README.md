@@ -9,7 +9,7 @@ Reverse-engineering and annotated disassembly of the Amiga **R-Type** (Electric 
 | Folder | Contents |
 |---|---|
 | [`original/`](original/) | Byte-identical, annotated disassembly of the original disk, the extraction tools and documentation |
-| [`enhanced/`](enhanced/README.md) | The game on an ordinary AmigaDOS (OFS) disk, bootable on Kickstart 1.3: files read with the 4489_byteloader, ZX0-packed, cached in spare memory, high scores saved to a block of their own. A title menu with cheats (infinite lives, invincibility, start stage, full weapons, stage skip, sound test). Runs on the A1200. Next: a faster display (corkscrew scroller, 50 Hz), CD32 pad |
+| [`enhanced/`](enhanced/README.md) | The game on an ordinary AmigaDOS (OFS) disk, bootable on Kickstart 1.3: files read with the 4489_byteloader, ZX0-packed, cached in spare memory, high scores saved to a block of their own. A title menu with cheats (infinite lives, invincibility, start stage, full weapons, stage skip, sound test). A faster display: a corkscrew scroller that draws only what changes, and 50 Hz (an in-between picture between the game's 25 Hz frames, with run-ahead: a new picture in 96-100% of PAL frames). Runs on the A500 and the A1200. Next: CD32 pad |
 
 Documentation is in [`original/docs/`](original/docs/README.md):
 
@@ -44,7 +44,8 @@ Stage 1's full map and the R-9's tilt frames, rendered straight from the disk da
 - [x] Disk rebuild: an extended ADF built from the sources, booted in WinUAE and level 1 played
 - [x] Level B (the tiles, map, music and graphics) as sources: labelled blocks that level A points into by label, so both can be assembled anywhere
 - [x] Enhanced version: AmigaDOS disk, file cache, title menu and cheats, A1200 support; every level checked frame by frame against the original in an emulator, and played through in WinUAE
-- [ ] Still open: the faster display (corkscrew scroller, 50 Hz), CD32 pad support, the music players' disassembly – see [TODO.md](original/docs/TODO.md)
+- [x] Enhanced display: the corkscrew scroller, clipped BOBs and 50 Hz with run-ahead; the screen checked against the original's drawing code in an emulator, and played through on an A500 and an A1200
+- [ ] Still open: CD32 pad support, the music players' disassembly, the invincibility crash at stage 1's boss – see [TODO.md](original/docs/TODO.md)
 
 ## Game data
 
