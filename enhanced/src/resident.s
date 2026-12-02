@@ -230,13 +230,20 @@ LoopWaitHook:
 .o:             tst.b   (FrameReady).l
                 rts
 
-; LoadDisplay: LoadLevel, after the level's file: the scroller's
+; LoadDisplay: LoadLevel, after the level's file: the scroller's, loaded
+; under the MFM buffer (DISP_LOAD) and copied up to DISP_ORG, which is in
+; the MFM buffer's place: nothing more is loaded until the next stage.
 LoadDisplay:
                 movem.l d0-d7/a0-a6,-(a7)
                 moveq   #FID_DISPLAY,d0
                 moveq   #0,d1
-                move.l  #DISP_ORG,d2
+                move.l  #DISP_LOAD,d2
                 jsr     (LoadTracksCached).l
+                lea.l   (DISP_LOAD).l,a0
+                lea.l   (DISP_ORG).l,a1
+                move.w  #(DISP_LIMIT-DISP_ORG)/4-1,d0
+.copy:          move.l  (a0)+,(a1)+
+                dbra    d0,.copy
                 movem.l (a7)+,d0-d7/a0-a6
                 rts
 

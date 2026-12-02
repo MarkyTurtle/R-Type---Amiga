@@ -28,7 +28,8 @@ ROOT = os.path.dirname(os.path.dirname(HERE))
 LEVELS = os.path.join(ROOT, 'original', 'src', 'levels')
 LEVEL_A, LEVEL_B = 0x4A2E4, 0x4D300
 RES_ORG = 0x49D48
-DISP_ORG = 0x7F600
+from screen import layout
+DISP_ORG = layout()['DISP_ORG']
 CHEAT_INVINCIBLE = 4
 
 
@@ -48,7 +49,9 @@ class Level(Title):
         self.n, self.kind = n, kind
         u, g = self.u, self.g
         u.mem_write(RES_ORG, open(os.path.join(BUILD, 'resident.bin'), 'rb').read())
-        u.mem_write(DISP_ORG, open(os.path.join(BUILD, 'display.bin'), 'rb').read())
+        disp = open(os.path.join(BUILD, 'display.bin'), 'rb').read()
+        u.mem_write(DISP_ORG, disp)
+        u.mem_write(layout()['DISP_LOAD'], disp)    # (LoadDisplay copies it up from there)
         self.swap_point(syms('display.bin.lst')['MidShown'])
         if kind == 'enh':
             data = open(os.path.join(BUILD, 'level%d.bin' % n), 'rb').read()

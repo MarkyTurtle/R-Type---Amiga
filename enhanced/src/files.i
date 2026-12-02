@@ -56,8 +56,12 @@ MJ_LOADDISP     equ     RES_ORG+72      ; LoadLevel: the scroller's file
 MJ_SWAP         equ     RES_ORG+78      ; SwapScreens (jmp): every frame
 MJ_FRAMEDONE    equ     RES_ORG+84      ; FrameDone (jmp): the frame drawn
 MJ_LOOPWAIT     equ     RES_ORG+90      ; MainLoop: Z clear = the last picture not shown yet
-DISP_ORG        equ     $7F600          ; the scroller (scroller.s), in play only: the title
-DISP_LIMIT      equ     $80000          ;  menu's place (its blocks read past the MFM buffer)
+DISP_ORG        equ     $7DE00          ; the scroller (scroller.s), in play only: past the
+DISP_LIMIT      equ     $80000          ;  draw lists, in the MFM buffer's, the high scores'
+                                        ;  and the title menu's places (all free in play)
+DISP_LOAD       equ     $7A100          ; loaded there (under the MFM buffer and the draw
+                                        ;  lists, above every level: build.py checks), then
+                                        ;  copied up to DISP_ORG (LoadDisplay)
 DJ_DRAWMAP      equ     DISP_ORG+0
 DJ_SETBPL       equ     DISP_ORG+6
 DJ_ENTER        equ     DISP_ORG+12

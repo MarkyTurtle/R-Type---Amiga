@@ -940,8 +940,8 @@ Bring:
                 rts
 
 DispEnd:
-                ifgt    VARS_END-$7F400
-                fail    "the draw lists and variables are over the MFM buffer's place"
+                ifgt    VARS_END-DISP_ORG
+                fail    "the draw lists and variables run into the scroller (DISP_ORG)"
                 endc
                 ifgt    DispEnd-DISP_LIMIT
                 fail    "the scroller is over its space (DISP_LIMIT)"

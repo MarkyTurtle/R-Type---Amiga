@@ -25,6 +25,20 @@ STACK_TOP = 0xF00000    # the emulator's calls' stack: the files reach the top o
 RET = 0x400                     # a 'stop' for TitleSequence and called routines to return to
 
 
+def layout():
+    """files.i's equates (the memory layout, the file numbers)"""
+    v = {}
+    for line in open(os.path.join(ENH, 'src', 'files.i')):
+        m = re.match(r'^(\w+)\s+equ\s+(\$[0-9A-Fa-f]+|\d+\b|\w+(?:[+*]\w+)*)', line)
+        if m:
+            x = m.group(2)
+            try:
+                v[m.group(1)] = int(x[1:], 16) if x.startswith('$') else int(x)
+            except ValueError:
+                v[m.group(1)] = eval(x, {}, v)
+    return v
+
+
 def syms(lst):
     d = {}
     for line in open(os.path.join(BUILD, lst), errors='replace'):

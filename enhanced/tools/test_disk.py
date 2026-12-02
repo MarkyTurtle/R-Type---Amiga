@@ -27,6 +27,7 @@ from unicorn.m68k_const import (UC_M68K_REG_SR, UC_M68K_REG_D3, UC_CPU_M68K_M680
                                 UC_M68K_REG_D0, UC_M68K_REG_D1, UC_M68K_REG_D2, UC_M68K_REG_PC)
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import floppy
+from screen import layout as files_layout
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ENH = os.path.dirname(HERE)
@@ -171,7 +172,7 @@ def expected():
         exp[6 + n] = (0x4A2E4, open(os.path.join(BUILD, 'level%d.bin' % (n + 1)), 'rb').read())
     exp[14] = (0x49D48, open(os.path.join(BUILD, 'resident.bin'), 'rb').read())  # FID_RESIDENT -> RES_ORG
     exp[15] = (0x7F600, open(os.path.join(BUILD, 'menu.bin'), 'rb').read())      # FID_MENU -> MENU_ORG
-    exp[16] = (0x7F600, open(os.path.join(BUILD, 'display.bin'), 'rb').read())   # FID_DISPLAY -> DISP_ORG
+    exp[16] = (files_layout()['DISP_LOAD'], open(os.path.join(BUILD, 'display.bin'), 'rb').read())   # FID_DISPLAY -> DISP_LOAD
     return exp
 
 

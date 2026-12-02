@@ -262,7 +262,7 @@ def main():
         fid['FID_HISCORE']: ('highscores', bytes(hs), None, False),
         fid['FID_RESIDENT']: ('cheats', resident, fid['RES_ORG'], True),
         fid['FID_MENU']: ('menu', menu, fid['MENU_ORG'], True),
-        fid['FID_DISPLAY']: ('scroller', display, fid['DISP_ORG'], True),
+        fid['FID_DISPLAY']: ('scroller', display, fid['DISP_LOAD'], True),  # (copied to DISP_ORG)
     }
     levels = {}
     for n in range(1, 9):
@@ -274,6 +274,9 @@ def main():
         assert top <= 0x7C400, 'level %d reaches the MFM buffer' % n
         levels[n] = top
     assert sorted(files) == list(range(fid['NFILES']))
+    assert fid['DISP_LOAD'] + fid['DISP_LIMIT'] - fid['DISP_ORG'] <= fid['DRAW_LISTS'], \
+        'the scroller loaded at DISP_LOAD runs into the draw lists'
+    assert fid['DISP_LOAD'] >= max(levels.values()), 'the scroller loaded at DISP_LOAD is over a level'
 
     # 3. pack, and check each in-place unpacking against what must survive it
     stored = {}
@@ -294,12 +297,12 @@ def main():
                       'title': 0x52300,
                       'cheats': fid['RES_LIMIT'],  # the level file
                       'menu': fid['MENU_LIMIT'],   # the end of chip memory (512K)
-                      'scroller': fid['DISP_LIMIT'],
+                      'scroller': fid['DRAW_LISTS'],   # (loaded under the MFM buffer)
                       }.get(name, 0x7C400 if name.startswith('level') else 0x4D300)  # (the MFM buffer)
             if top > limits:
                 sys.exit('%s: the packed data would end at $%X, over $%X' % (name, top, limits))
             raw = top - 512 * ofs.OFSDisk.nblocks(len(p))
-            floor = {'cheats': 0x4935A, 'scroller': 0x7F400}.get(name, dest)  # (stage 2 loads it before the
+            floor = {'cheats': 0x4935A, 'scroller': max(levels.values())}.get(name, dest)  # (stage 2 loads it before the
             if raw < floor:                        #  engine sets its object table up)
                 sys.exit('%s: its blocks would start at $%X, below $%X' % (name, raw, floor))
         report.append((i, name, len(data), len(p), end - len(data) if end else None, dest))

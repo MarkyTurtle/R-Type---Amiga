@@ -25,7 +25,7 @@ top-level routines of GameFrame with their share.
 import os, sys, struct, bisect, collections
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import machine68k as m68
-from screen import syms, BUILD, FILES
+from screen import syms, layout, BUILD, FILES
 
 LEVEL_A, RES_ORG, CUSTOM = 0x4A2E4, 0x49D48, 0xDFF000
 VBL = 313 * 227 * 2                     # CPU cycles in a PAL frame
@@ -45,7 +45,7 @@ class Machine:
         mem.w_block(0xA4, open(os.path.join(BUILD, 'game_low.bin'), 'rb').read())
         mem.w_block(0x6000, open(os.path.join(FILES, 'game_main_06000.bin'), 'rb').read())
         mem.w_block(RES_ORG, open(os.path.join(BUILD, 'resident.bin'), 'rb').read())
-        mem.w_block(0x7F600, open(os.path.join(BUILD, 'display.bin'), 'rb').read())
+        mem.w_block(layout()['DISP_ORG'], open(os.path.join(BUILD, 'display.bin'), 'rb').read())
         mem.w_block(LEVEL_A, open(os.path.join(BUILD, 'level%d.bin' % n), 'rb').read())
         for k in range(16):
             mem.w32(0x48BBA + 4 * k, k * 0xD0)
