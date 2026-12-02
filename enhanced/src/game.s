@@ -3373,8 +3373,9 @@ CopperInt:
                 movem.w (LowerBitPos).l,d0-d1
                 moveq   #12,d2
                 bsr.b   SetSprite
-                movem.l (a7)+,d0-d7/a0-a6
-                rte
+                jmp     (MJ_SPRITES).l              ; (enhanced: movem.l (a7)+,d0-d7/a0-a6;
+                                                    ;  rte - after the enemy bullets go into
+                                                    ;  the sprites around these, in play)
 
 ; SetSprite: d0,d1 = x,y  d2 = height  a0 = sprite
 ; Builds SPRxPOS/SPRxCTL from x,y,height; the second control word (d3 bytes
@@ -5913,6 +5914,7 @@ CopBplPtrs:
                 dc.w    $00EE,$0000             ; BPL4PTL
                 dc.w    $00F0,$0000             ; BPL5PTH
                 dc.w    $00F2,$0000             ; BPL5PTL
+CopSpr4:                                ; (enhanced: a label)
                 dc.w    $0130,$0004             ; SPR4PTH
                 dc.w    $0132,$90A2             ; SPR4PTL
                 dc.w    $0134,$0004             ; SPR5PTH

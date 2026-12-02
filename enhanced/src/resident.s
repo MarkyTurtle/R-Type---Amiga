@@ -38,6 +38,7 @@
                 jmp     (LoopWaitHook).l
                 jmp     (PoolPopHook).l
                 jmp     (InsertHook).l
+                jmp     (SpriteHook).l
 
 RES_IN_FIRE     equ     4               ; (menu.s: IN_FIRE)
 
@@ -248,6 +249,21 @@ InsertHook:
 .r:             rts
 
 PoolSpare:      ds.b    $3E                     ; (an object: $3E bytes)
+                even
+
+; SpriteHook: CopperInt's end (jumped to): in play, the enemy bullets of the
+; picture on the screen into the sprite channels (DJ_SPRITES), then its
+; movem and rte.
+SpriteHook:
+                tst.b   (DispMode).l
+                beq.b   .o
+                jsr     (DJ_SPRITES).l
+.o:             movem.l (a7)+,d0-d7/a0-a6
+                rte
+
+; SpriteBullets: the enemy bullets as hardware sprites in play (the options
+; page; on unless it is turned off).
+SpriteBullets:  dc.b    $FF
                 even
 
 ; LoopWaitHook: MainLoop, in place of its tst.b FrameReady (Z set: go on).

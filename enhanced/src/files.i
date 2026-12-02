@@ -58,6 +58,7 @@ MJ_FRAMEDONE    equ     RES_ORG+84      ; FrameDone (jmp): the frame drawn
 MJ_LOOPWAIT     equ     RES_ORG+90      ; MainLoop: Z clear = the last picture not shown yet
 MJ_POOLPOP      equ     RES_ORG+96      ; ObjPoolPop (jmp): a spare object when none is free
 MJ_INSERT       equ     RES_ORG+102     ; ObjInsert (jmp): but not the spare
+MJ_SPRITES      equ     RES_ORG+108     ; CopperInt's end (jmp): the enemy bullets' sprites
 DISP_ORG        equ     $7DE00          ; the scroller (scroller.s), in play only: past the
 DISP_LIMIT      equ     $80000          ;  draw lists, in the MFM buffer's, the high scores'
                                         ;  and the title menu's places (all free in play)
@@ -73,6 +74,7 @@ DJ_FRAME        equ     DISP_ORG+30
 DJ_FRAMEDONE    equ     DISP_ORG+36
 DJ_RECOBJ       equ     DISP_ORG+42     ; ObjAnimDraw in play: onto the draw list
 DJ_DRAIN        equ     DISP_ORG+48     ; until every picture drawn has been shown
+DJ_SPRITES      equ     DISP_ORG+54     ; each frame (CopperInt): the bullets into the sprites
 DRAW_LISTS      equ     $7C400          ; in play: the draw lists (the MFM buffer's place,
                                         ;  used only while loading)
 
