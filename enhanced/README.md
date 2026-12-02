@@ -15,8 +15,8 @@ itself is the original's, with:
   picture in 96-100% of PAL frames on every stage.
 
 Status (Dec 2026): all of this is on `main`, and the game has been played through on an A500 and
-an A1200. Next, in `../original/docs/TODO.md` section 7: CD32 pad support, and the rest of *More
-50 Hz* (a third buffer, a blitter queue, cheaper BOB set-up).
+an A1200. Next, in `../original/docs/TODO.md` section 7: the rest of *More 50 Hz* (cheaper BOB
+set-up and blits, a blitter queue, a third buffer), then, low priority, CD32 pad support.
 
 ```sh
 python3 -I enhanced/tools/build.py       # -> enhanced/build/rtype.adf
