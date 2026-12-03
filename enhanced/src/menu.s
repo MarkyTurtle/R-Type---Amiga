@@ -33,6 +33,9 @@
 ;       sprite bullets      on / off        SpriteBullets (resident.s): the
 ;                           enemy bullets as hardware sprites (scroller.s),
 ;                           not a cheat
+;       bits stop bullets   on / off        BitsShield (resident.s): the Bits
+;                           stop the enemy bullets, as in the arcade (not
+;                           a cheat)
 ;       sound effect        00-13           fire plays it
 ;       exit
 ; A game played with any of the cheats on doesn't go into the high-score table
@@ -73,10 +76,11 @@ OPT_X           equ     9               ; the options page: labels
 OPT_VALUE       equ     30              ; values (6 characters)
 OPT_ARROW       equ     37
 OPT_Y           equ     72              ; first item, then OPT_DY apart
-OPT_DY          equ     14
-OPT_ITEMS       equ     8               ; the last is EXIT
+OPT_DY          equ     12
+OPT_ITEMS       equ     9               ; the last is EXIT
 OPT_SPRITES     equ     5
-OPT_SOUND       equ     6
+OPT_SHIELD      equ     6
+OPT_SOUND       equ     7
 NSOUNDS         equ     14              ; PlaySound 0-13
 
 ;==============================================================================
@@ -417,7 +421,7 @@ OptionsFrame:
 .jumps:
                 dc.w    OptLives-.jumps,OptInvincible-.jumps,OptStage-.jumps
                 dc.w    OptWeapons-.jumps,OptSkip-.jumps,OptSprites-.jumps
-                dc.w    OptSound-.jumps,OptExit-.jumps
+                dc.w    OptShield-.jumps,OptSound-.jumps,OptExit-.jumps
 
 ; each: d5 = +1 / -1, d1 = the presses, d7 = the item (kept)
 OptLives:
@@ -431,6 +435,9 @@ OptSkip:
                 rts
 OptSprites:
                 not.b   (SpriteBullets).l
+                rts
+OptShield:
+                not.b   (BitsShield).l
                 rts
 OptStage:
                 move.b  (StartStage).l,d0
@@ -537,7 +544,11 @@ OptValue:
                 bne.b   .5s
                 tst.b   (SpriteBullets).l
                 bra.w   .onoff
-.5s:            cmp.b   #OPT_SOUND,d7
+.5s:            cmp.b   #OPT_SHIELD,d7
+                bne.b   .5t
+                tst.b   (BitsShield).l
+                bra.w   .onoff
+.5t:            cmp.b   #OPT_SOUND,d7
                 bne.b   .6
                 lea.l   (TxtNumber).l,a0
                 moveq   #0,d0
@@ -584,13 +595,14 @@ TxtWeapons:     dc.b    "off   ",0
                 even                    ; (a long table after the strings: an odd
                                         ;  address is an address error on a 68000)
 OptLabels:      dc.l    TxtLives,TxtInvincible,TxtStage,TxtFull,TxtSkip,TxtSprites
-                dc.l    TxtSound,TxtExit
+                dc.l    TxtShield,TxtSound,TxtExit
 TxtLives:       dc.b    "infinite lives",0
 TxtInvincible:  dc.b    "invincibility",0
 TxtStage:       dc.b    "start stage",0
 TxtFull:        dc.b    "full weapons",0
 TxtSkip:        dc.b    "stage skip key n",0
 TxtSprites:     dc.b    "sprite bullets",0
+TxtShield:      dc.b    "bits stop bullets",0
 TxtSound:       dc.b    "sound effect",0
 TxtExit:        dc.b    "exit",0
 

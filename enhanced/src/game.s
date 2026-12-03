@@ -1761,8 +1761,10 @@ UpdateEnemyBullets:
                 add.w   (ForceHitbox).l,d0
                 add.w   (ForceHitboxY).l,d1
                 movem.w (ForceHitboxSize).l,d5-d6
-                bsr.w   BoxTest
-                movem.l (a7)+,d3-d4/a3
+                jsr     (MJ_SHIELD).l               ; (enhanced, in place of bsr.w BoxTest
+                nop                                 ;  and movem.l (a7)+,d3-d4/a3: the
+                                                    ;  Force's test, then the Bits' -
+                                                    ;  BulletShield; the movem there)
                 bne.b   .01422
                 cmp.w   #$20,d2
                 bcs.b   .01436

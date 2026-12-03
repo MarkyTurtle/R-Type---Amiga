@@ -401,6 +401,7 @@ the typing at once.
 | `full weapons` | off / blue / red / yellow | every new ship (stage start, after a death) gets the Force at full strength with that crystal's laser, both Bits and the homing missiles |
 | `stage skip key n` | off / on | N in play ends the stage, as killing the boss does (not on stage 8) |
 | `sprite bullets` | on / off | the enemy bullets as hardware sprites (not a cheat) |
+| `bits stop bullets` | on / off | the Bits stop the enemy bullets, as in the arcade (the Amiga original's let them through); not a cheat |
 | `sound effect` | 00–13 | fire plays it |
 | `exit` | | back to the title (fire) |
 

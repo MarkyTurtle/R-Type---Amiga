@@ -39,6 +39,7 @@
                 jmp     (PoolPopHook).l
                 jmp     (InsertHook).l
                 jmp     (SpriteHook).l
+                jmp     (BulletShield).l
 
 RES_IN_FIRE     equ     4               ; (menu.s: IN_FIRE)
 
@@ -51,11 +52,11 @@ LoadTitle:
                 move.l  #$4A300,d2
                 moveq   #FID_SHARED,d0
                 moveq   #0,d1
-                jsr     (LoadTracksCached).l
+                jsr     (LoadTracksCached).w
                 move.l  #MENU_ORG,d2
                 moveq   #FID_MENU,d0
                 moveq   #0,d1
-                jmp     (LoadTracksCached).l
+                jmp     (LoadTracksCached).w
 
 ;==============================================================================
 ; MenuPrintFire: from PrintString, before each character, in place of its
@@ -87,7 +88,7 @@ MenuPrintFire:
 ; other than 1 included)
 AnyCheat:
                 move.l  d0,-(a7)
-                move.b  (CheatFlags).l,d0
+                move.b  (CheatFlags).w,d0
                 or.b    (StartStage).l,d0
                 or.b    (Weapons).l,d0
                 movem.l (a7)+,d0                ; (keeps the flags)
@@ -100,10 +101,10 @@ CheatNewGame:
                 clr.b   (MenuInTitle).l
                 moveq   #0,d0
                 move.b  (StartStage).l,d0
-                move.b  d0,(Level).l
+                move.b  d0,(Level).w
                 mulu.w  #10,d0
                 add.l   #LevelTable,d0
-                move.l  d0,(LevelTablePtr).l
+                move.l  d0,(LevelTablePtr).w
                 bsr.b   AnyCheat
                 sne.b   (CheatUsed).l
                 movem.l (a7)+,d0
@@ -111,18 +112,18 @@ CheatNewGame:
 
 ; CheatLoseLife: ShipRespawn, in place of subq.w #1,Lives
 CheatLoseLife:
-                btst.b  #CHEATB_LIVES,(CheatFlags).l
+                btst.b  #CHEATB_LIVES,(CheatFlags).w
                 bne.b   .r
-                subq.w  #1,(Lives).l
+                subq.w  #1,(Lives).w
 .r:             rts
 
 ; CheatShipHit: the ship's three deaths (an enemy or its bullet touching
 ; it, a power-up's "anything else", a solid map cell), in place of
 ; st.b ShipHit
 CheatShipHit:
-                btst.b  #CHEATB_INVINCIBLE,(CheatFlags).l
+                btst.b  #CHEATB_INVINCIBLE,(CheatFlags).w
                 bne.b   .r
-                st.b    (ShipHit).l
+                st.b    (ShipHit).w
 .r:             rts
 
 ; CheatWeapons: the end of ResetShipWeapons (jumped to): its last
@@ -132,7 +133,7 @@ CheatShipHit:
 ; Force_Idle, would set its level back to 0, so this starts it at
 ; Force_Reset with Force_Idle's other settings.)
 CheatWeapons:
-                move.l  #Force_Idle,(ForceState).l
+                move.l  #Force_Idle,(ForceState).w
                 tst.b   (Weapons).l
                 beq.b   .r
                 cmpi.l  #SpawnShipArmed,(a7)    ; not after a death or in the ending
@@ -140,23 +141,23 @@ CheatWeapons:
                 move.l  d0,-(a7)
                 move.b  (Weapons).l,d0
                 subq.b  #1,d0
-                move.b  d0,(LaserType).l        ; 0 blue, 1 red, 2 yellow
+                move.b  d0,(LaserType).w        ; 0 blue, 1 red, 2 yellow
                 move.l  (a7)+,d0
-                move.l  #$6A40,(ForceFrame).l
-                move.b  #1,(ForceAnimDir).l
-                clr.b   (ForceAnimLevel).l
-                clr.b   (ForceAnimTimer).l
-                move.b  #3,(ForceLevel).l
-                st.b    (ForceActive).l
-                move.b  #3,(BitsFlags).l
-                st.b    (MissilesEnabled).l
-                move.l  #Force_Reset,(ForceState).l
+                move.l  #$6A40,(ForceFrame).w
+                move.b  #1,(ForceAnimDir).w
+                clr.b   (ForceAnimLevel).w
+                clr.b   (ForceAnimTimer).w
+                move.b  #3,(ForceLevel).w
+                st.b    (ForceActive).w
+                move.b  #3,(BitsFlags).w
+                st.b    (MissilesEnabled).w
+                move.l  #Force_Reset,(ForceState).w
 .r:             rts
 
 ; CheatScore: St_HighScore, in place of move.l Score,d0: after a game with
 ; cheats, 0 (no place in the table, nothing saved)
 CheatScore:
-                move.l  (Score).l,d0
+                move.l  (Score).w,d0
                 tst.b   (CheatUsed).l
                 beq.b   .r
                 moveq   #0,d0
@@ -180,7 +181,7 @@ SetBplHook:
                 tst.b   (DispMode).l
                 beq.b   .o
                 jmp     (DJ_SETBPL).l
-.o:             move.w  (ScrollBplcon1).l,(CopBplcon1).l
+.o:             move.w  (ScrollBplcon1).w,(CopBplcon1).w
                 jmp     (SetBitplanes+10).l
 
 ; ClearPfHook: ClearPlayfield (jumped to).  From StartLevel: a level is
@@ -207,7 +208,7 @@ SwapHook:
                 tst.b   (DispMode).l
                 beq.b   .o
                 jsr     (DJ_FRAME).l
-.o:             subq.w  #$1,(FlipCountdown).l
+.o:             subq.w  #$1,(FlipCountdown).w
                 jmp     (SwapScreens+6).l
 
 ; FrameDoneHook: FrameDone (jumped to), in place of its st.b FrameReady: in
@@ -216,7 +217,7 @@ FrameDoneHook:
                 tst.b   (DispMode).l
                 beq.b   .o
                 jmp     (DJ_FRAMEDONE).l
-.o:             st.b    (FrameReady).l
+.o:             st.b    (FrameReady).w
                 jmp     (FrameDone+6).l
 
 ; PoolPopHook: ObjPoolPop (jumped to): a0 = the next free object, off
@@ -229,10 +230,10 @@ FrameDoneHook:
 ; emulator; very likely the crash at stage 1's boss).
 PoolPopHook:
                 move.l  d0,-(a7)
-                move.l  (FreeObjects).l,d0
+                move.l  (FreeObjects).w,d0
                 beq.b   .none
                 movea.l d0,a0
-                move.l  (a0),(FreeObjects).l
+                move.l  (a0),(FreeObjects).w
                 move.l  (a7)+,d0
                 rts
 .none:          lea.l   (PoolSpare).l,a0
@@ -244,8 +245,8 @@ InsertHook:
                 cmpa.l  #PoolSpare,a0
                 beq.b   .r
                 movem.l d0-d1/a0-a2,-(a7)
-                move.l  (ActiveObjects).l,d0
-                jmp     (ObjInsertGo).l         ; (its beq on the move's flags)
+                move.l  (ActiveObjects).w,d0
+                jmp     (ObjInsertGo).w         ; (its beq on the move's flags)
 .r:             rts
 
 PoolSpare:      ds.b    $3E                     ; (an object: $3E bytes)
@@ -266,44 +267,44 @@ SpriteHook:
                 movea.l (SprE4).l,a3
                 move.w  (SprStride).l,d6
                 movea.l a3,a0                       ; upper Bit into SPR4/5 (13 longs)
-                movea.l (UpperBitFrame).l,a1
+                movea.l (UpperBitFrame).w,a1
                 moveq   #$C,d3
                 bsr.w   .copy
                 lea.l   $34(a3),a0                  ; ship left half, chained below it
-                movea.l (ShipSpriteFrame).l,a1
+                movea.l (ShipSpriteFrame).w,a1
                 moveq   #$E,d3
                 bsr.w   .copy
                 movea.l (SprE6).l,a0                ; ship right half into SPR6/7
                 bsr.w   .copy
                 lea.l   $70(a3),a0                  ; lower Bit, chained in SPR4/5
-                movea.l (LowerBitFrame).l,a1
+                movea.l (LowerBitFrame).w,a1
                 moveq   #$C,d3
                 bsr.w   .copy
                 move.w  d6,d3                       ; now the positions (SetSprite: the
                 movea.l a3,a0                       ;  partner d3 bytes on)
-                movem.w (UpperBitPos).l,d0-d1
+                movem.w (UpperBitPos).w,d0-d1
                 moveq   #12,d2
-                jsr     (SetSprite).l
+                jsr     (SetSprite).w
                 lea.l   $34(a3),a0
-                movem.w (ShipX).l,d0-d1
-                tst.b   (ShipAlive).l               ; while respawning the ship blinks:
+                movem.w (ShipX).w,d0-d1
+                tst.b   (ShipAlive).w               ; while respawning the ship blinks:
                 bne.b   .s
-                btst.b  #$1,(VblCountLoByte).l      ; every other 2 VBLs ...
+                btst.b  #$1,(VblCountLoByte).w      ; every other 2 VBLs ...
                 beq.b   .s
                 moveq   #95,d0                      ; ... it is put off-screen
 .s:             moveq   #14,d2
-                jsr     (SetSprite).l
+                jsr     (SetSprite).w
                 add.w   #$10,d0                     ; right half 16 pixels on
                 movea.l (SprE6).l,a0
-                jsr     (SetSprite).l
+                jsr     (SetSprite).w
                 sub.w   #$6F,d0                     ; ship x in game coordinates
                 beq.b   .p
                 sub.w   #$C,d1
-                movem.w d0-d1,(ShipPos).l           ; -> ShipPos for the game and levels
+                movem.w d0-d1,(ShipPos).w           ; -> ShipPos for the game and levels
 .p:             lea.l   $70(a3),a0
-                movem.w (LowerBitPos).l,d0-d1
+                movem.w (LowerBitPos).w,d0-d1
                 moveq   #12,d2
-                jsr     (SetSprite).l
+                jsr     (SetSprite).w
                 tst.b   (DispMode).l
                 beq.b   .o
                 jsr     (DJ_SPRITES).l
@@ -327,9 +328,37 @@ SprE4:          dc.l    $490A2
 SprE6:          dc.l    $491F2
 SprStride:      dc.w    $A8
 
+; BulletShield: UpdateEnemyBullets (jsr), in place of the Force's bsr BoxTest
+; and the movem.l (a7)+,d3-d4/a3 after it: that BoxTest (d0, d1, d5, d6 set:
+; the Force), then, if BitsShield, each owned Bit's against the bullet (as
+; HitByBits: its hit position, 7 either side), as the arcade's Bits stop the
+; enemy bullets (the Amiga original's don't).  Z clear: hit (the bullet
+; breaks up, as on the Force).  The movem after.
+BulletShield:   jsr     (BoxTest).w
+                bne.b   .pop                    ; the Force
+                tst.b   (BitsShield).l
+                beq.b   .pop
+                btst.b  #0,(BitsFlags).w
+                beq.b   .lo
+                movem.w (UpperBitHitPos).w,d0-d1
+                bsr.b   .t
+                bne.b   .pop
+.lo:            btst.b  #1,(BitsFlags).w
+                beq.b   .pop                    ; (Z set: no hit)
+                movem.w (LowerBitHitPos).w,d0-d1
+                bsr.b   .t
+.pop:           movea.l (a7)+,a1                ; (none of these change the flags)
+                movem.l (a7)+,d3-d4/a3
+                jmp     (a1)
+.t:             moveq   #7,d5
+                moveq   #7,d6
+                jmp     (BoxTest).w
+
 ; SpriteBullets: the enemy bullets as hardware sprites in play (the options
-; page; on unless it is turned off).
+; page; on unless it is turned off).  BitsShield: the Bits stop the enemy
+; bullets, as in the arcade (on unless it is turned off).
 SpriteBullets:  dc.b    $FF
+BitsShield:     dc.b    $FF
                 even
 
 ; LoopWaitHook: MainLoop, in place of its tst.b FrameReady (Z set: go on).
@@ -338,13 +367,13 @@ SpriteBullets:  dc.b    $FF
 ; other buffer, and the logic only changes the pristine buffer, the draw
 ; lists and the game), and DispFrameDone waits for the flip before it draws.
 LoopWaitHook:
-                clr.w   (HBS_OK).l              ; (a new game frame: FastHitByShots lists
+                clr.w   (HBS_OK).w              ; (a new game frame: FastHitByShots lists
                 tst.b   (DispMode).l            ;  the shots again, FastHitByLasers the
                                                 ;  lasers: HBS_OK, HBL_OK)
                 beq.b   .o
                 cmp.b   d0,d0                   ; (Z set)
                 rts
-.o:             tst.b   (FrameReady).l
+.o:             tst.b   (FrameReady).w
                 rts
 
 ; LoadDisplay: LoadLevel, after the level's file: the scroller's, loaded
@@ -355,7 +384,7 @@ LoadDisplay:
                 moveq   #FID_DISPLAY,d0
                 moveq   #0,d1
                 move.l  #DISP_LOAD,d2
-                jsr     (LoadTracksCached).l
+                jsr     (LoadTracksCached).w
                 lea.l   (DISP_LOAD).l,a0
                 lea.l   (DISP_ORG).l,a1
                 move.w  #(DISP_LIMIT-DISP_ORG)/4-1,d0
