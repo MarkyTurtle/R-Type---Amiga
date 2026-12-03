@@ -169,7 +169,8 @@ place of `btst`, the same size): `level8.s` under `ENHANCED`, which `tools/build
 
 The original redraws the whole background, 20 x 13 tiles, into the back buffer every frame:
 about 128K cycles of each 25 Hz frame (90% of a PAL frame) on every stage. `src/scroller.s`
-draws only what changes. It's a file of its own (about 2.7K, with 50 Hz; room for 8.7K), loaded
+draws only what changes. It's a file of its own (about 5.6K, with 50 Hz and the sprite bullets,
+whose sprite data takes the rest of its 8.7K), loaded
 with every level. It runs at `$7DE00`, past its draw lists, in the byte loader's MFM buffer and
 the title's places, all free in play. As the MFM buffer is in use while the file loads, it is
 loaded to `$7A100` (under the draw lists, above every level's data) and `LoadDisplay` copies it
@@ -284,8 +285,34 @@ display now gets a new picture every frame, as in NZS:
   slows to about 17 game frames a second, as it did before.
 - The ship, Bits and Force are sprites, moved every VBL as before. In play the ship gets its
   update every VBL even when there's no flip.
+- **The enemy bullets as hardware sprites** (Dec 2026; `sprite bullets` on the options page, on
+  by default). All eight channels are the Force's (SPR0-3), the ship's and the Bits' (SPR4-7),
+  so a bullet goes in a pair above or below them, as an attached pair in sprite colours 25-27.
+  Each sprite's data is laid out once: 4 bullet slots (the bullet's 6 lines already in them),
+  the engine's own, 4 slots more and an end. The copper interrupt's ship and Bits part moved to
+  `resident.s` (`SpriteHook`), which puts them in the middle of those slots in play (the
+  original's buffers otherwise); the Force's frame is copied in when it changes. Drawing a
+  picture, a bullet takes a pair whose lines are free of the engine's and the other bullets'
+  (`SprBullet`, 8-pixel margin) and isn't blitted; each frame only the control words of the
+  shown picture's bullets are written, the copper pointed at the first slot used and the first
+  unused one after made the end (`SprBuild`). A Bit not owned is put next to the ship, out of
+  the way; with no sprite bullets the work is skipped. A bullet level with the ship, the Force
+  or the Bits is still a BOB. The lists and line maps are in the engine's sprite buffers
+  (`$490A2`), unused while ours are. `timing.py --fixed`, PAL frames with a new picture, off ->
+  on: stage 3's early stretch 87.2 -> 88.8%, stage 5's busiest 95.7 -> 96.7%; up to 5 more
+  pictures in 100 frames where the bullets are thick, about the same elsewhere. On the
+  machine, where the display's DMA slows the blitter, it should gain more.
+- **A level's loop** (level 5's boss: ScrollX from `$BC0` back to `$B40`, the map's columns
+  repeating) is carried on in the buffers: their column goes on to the right (ScrollX +
+  `LoopShift`) and only the new column is drawn, not the whole screen again, for 10 loops (the
+  run-on stage 1 needs); then the screen is drawn whole once, the last picture held a frame.
+  The draws are placed with the scroll they were made at (`DrawSX`), as the loop happens after
+  them. A whole buffer's copy (after a full redraw) is 9 blits of 94 rows: in one, with
+  BLTPRI on, the copper interrupt waited past the next frame's start and the frame was black.
 - A BOB that is new since the last game frame (a shot just fired, a laser's newest segment) isn't
-  in the in-between picture. It didn't exist half a game frame ago. The keys must name the thing
+  in the in-between picture. It didn't exist half a game frame ago. A match must be within 32
+  pixels (`MID_NEAR`), else the search goes on (the enemy bullets and `ObjAnimDraw`'s objects
+  share keys); one with only far matches is drawn where it is. The keys must name the thing
   itself: each `BlitBob` caller has its slot in a0, except the enemy bullets (a3). The
   reflecting laser's a3 is the bounce of the segment before, so with a3 in the key a segment
   lost its match at every bounce and was drawn a step ahead of its neighbours, a double image.
@@ -365,10 +392,11 @@ the typing at once.
 | `start stage` | 1–8 | the stage a new game starts at |
 | `full weapons` | off / blue / red / yellow | every new ship (stage start, after a death) gets the Force at full strength with that crystal's laser, both Bits and the homing missiles |
 | `stage skip key n` | off / on | N in play ends the stage, as killing the boss does (not on stage 8) |
+| `sprite bullets` | on / off | the enemy bullets as hardware sprites (not a cheat) |
 | `sound effect` | 00–13 | fire plays it |
 | `exit` | | back to the title (fire) |
 
-The title says `cheats on` (instead of `freeplay`) when any is on, and a game played with any of
+The title says `cheats on` (instead of `freeplay`) when any cheat is on, and a game played with any of
 them on, a later start stage included, doesn't go into the high-score table. The settings last
 until the machine is reset. The original's hidden trainer (`sumita.` as a high-score name)
 still works and still shows `trainer`.
@@ -416,14 +444,14 @@ space (`src/cheats.s`).
 | `$06000–$2D1B9` | the `$6000` graphics block (its last 950 bytes lie under screen A) |
 | `$2D1BA–$48BB9` | the original's screens A and B; in play the scroller's three buffers (`$2D1BA–$4721D`), `SHADOW` and the two rectangle lists (to `$47A3F`), the rest unused |
 | `$48BBA–$490A1` | line-offset tables |
-| `$490A2–$49359` | sprite buffers, Bit trail buffers |
+| `$490A2–$49359` | sprite buffers, Bit trail buffers (in play with the sprite bullets, their lists and line maps to `$492D9`) |
 | `$4935A–$49D47` | the object table: 41 objects (see `InitObjects`) |
 | `$49D48–` | `resident.s` (cheats), up to `$4A2E3` |
 | `$4A2E4–` | the level: part A, then part B (level 4 also copies its map just past its end, 4.4K) |
 | up to `$7C3FF` | **free**: one block (on stages 2-8 up to `$73933`) |
 | `$73934–$7C3FF` | in play on stages 2-8: the third shown buffer (`THIRD`, `ThreeBufs` in `scroller.s`) |
 | `$7C400–$7DD95` | in play: the two draw lists, the in-between picture's list, the copper's detour and the scroller's variables (the MFM buffer's place, used only while loading) |
-| `$7DE00–$7E8E3` | in play: the scroller (`scroller.s`, room up to `$7FFFF`); loaded to `$7A100` with each level and copied up. On the title: the MFM buffer's end, the high scores' buffer (`$7F400`), the title menu (`$7F600`) |
+| `$7DE00–$7FFFF` | in play: the scroller (`scroller.s`, to `$7F46F`) and the sprite bullets' sprite data (`SPRBUF`, `$7F4E0`); loaded to `$7A100` with each level and copied up. On the title: the MFM buffer's end, the high scores' buffer (`$7F400`), the title menu (`$7F600`) |
 
 Free above each level in play, up to the draw lists on stage 1 and up to the third buffer on
 the others (`build.py` prints it):
