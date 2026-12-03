@@ -1896,8 +1896,12 @@ ObjCollisions:
                 bsr.w   HitByShots
                 rts
 HitByShots:
-                moveq   #13,d7                      ; 14 player shots, parallel word arrays:
-                lea.l   (WaveBeamX).l,a1            ; x +0, y +$1C, box +$54/$70/$8C/$A8, type +$38
+                jmp     (FastHitByShots).l          ; (enhanced, in place of moveq #13,d7 and
+                nop                                 ;  lea WaveBeamX,a1: the shots in use
+                                                    ;  listed once a game frame - see
+                                                    ;  FastHitByShots; then on as here)
+                                                    ; 14 player shots, parallel word arrays:
+                                                    ; x +0, y +$1C, box +$54/$70/$8C/$A8, type +$38
 .01544:
                 move.w  (a1),d0
                 beq.w   .015d6
@@ -1908,6 +1912,7 @@ HitByShots:
                 move.w  $A8(a1),d6
                 bsr.w   BoxTest
                 beq.b   .015d6
+HitByShotsHit   equ     *                           ; (an equ: the local labels go on)
                 cmp.w   #$D,d7                      ; 13: wave cannon beam
                 bne.b   .01592
                 move.w  $38(a1),d0                  ; its power (charge level)
@@ -1956,9 +1961,9 @@ HitByShots:
                 moveq   #1,d0
                 bsr.w   ObjDamage
 .015d6:
-                subq.l  #$2,a1
-                dbra    d7,.01544
-                rts
+                jmp     (FastHitByShotsNext).l      ; (enhanced, in place of subq.l #2,a1,
+                nop                                 ;  dbra d7,.01544 and rts: the next shot
+                                                    ;  in the list)
 ; HitByBits: each owned Bit (an 8x8 box at its centre) does 1 damage to
 ; the object and also hits the map cell under it (bits 13/12, see DrawMap).
 HitByBits:
@@ -2144,7 +2149,9 @@ CollectSpeedUp:
 ; box (8x8, or 12x12 for the ground laser).  A segment that hits is used
 ; up (LaserCount) and does 1 damage.
 HitByLasers:
-                move.b  (GroundLaserActive).l,d2
+                jmp     (FastHitByLasers).l         ; (enhanced, in place of move.b
+                                                    ;  GroundLaserActive,d2: FastHitByLasers
+                                                    ;  does it all, from a list)
                 lea.l   (LaserSegments).l,a1
                 moveq   #7,d7
 .017f6:
@@ -6178,4 +6185,130 @@ FileVarsEnd:
                 ifgt    FileVarsEnd-$5DE4
                 fail    "the file table is over the end of the program"
                 endc
-                dcb.b   $5DE4-FileVarsEnd,0
+;==============================================================================
+; (enhanced) FastHitByShots: HitByShots (jumped to), the same tests in the
+; same order, but only the shots in use: they are listed, with their boxes,
+; at its first call in a game frame (HBS_OK cleared by LoopWaitHook).  The
+; shots don't move during UpdateObjects; one that hits may be taken out (its
+; x 0), so each is checked again.  A hit goes on into HitByShots' own code
+; (HitByShotsHit, d7 the shot, a1 its x), which comes back to .next.
+; HBS_LIST: (d7.w, a1.l, x.w, y.w, half width.w, half height.w) a shot, then
+; -1.  In the free memory above the engine ($5DE4-$5FFF).
+;==============================================================================
+HBS_OK          equ     $5DE4
+HBS_PTR         equ     $5DE6
+HBS_LIST        equ     $5DEA
+FastHitByShots:
+                tst.b   (HBS_OK).w
+                bne.b   FHS_have
+                st.b    (HBS_OK).w
+                lea.l   (HBS_LIST).w,a2
+                moveq   #13,d7
+                lea.l   (WaveBeamX).w,a1
+FHS_b:          tst.w   (a1)
+                beq.b   FHS_bn
+                move.w  d7,(a2)+
+                move.l  a1,(a2)+
+                move.w  (a1),d0
+                add.w   $54(a1),d0
+                move.w  d0,(a2)+                    ; x
+                move.w  $1C(a1),d0
+                add.w   $70(a1),d0
+                move.w  d0,(a2)+                    ; y
+                move.w  $8C(a1),(a2)+
+                move.w  $A8(a1),(a2)+
+FHS_bn:         subq.l  #2,a1
+                dbra    d7,FHS_b
+                move.w  #-1,(a2)
+FHS_have:       lea.l   (HBS_LIST).w,a2
+                bra.b   FHS_l
+FastHitByShotsNext:
+                movea.l (HBS_PTR).w,a2
+FHS_l:          move.w  (a2)+,d7
+                bmi.b   FHS_r
+                movea.l (a2)+,a1
+                tst.w   (a1)                        ; (taken out since)
+                beq.b   FHS_skip
+                movem.w (a2)+,d0-d1/d5-d6           ; BoxTest's, inline
+                sub.w   d3,d0
+                bpl.b   FHS_xr
+                neg.w   d0
+                bra.b   FHS_xc
+FHS_xr:         move.w  a3,d5
+FHS_xc:         cmp.w   d5,d0
+                bhi.b   FHS_l
+                sub.w   d4,d1
+                bpl.b   FHS_yr
+                neg.w   d1
+                bra.b   FHS_yc
+FHS_yr:         move.w  a4,d6
+FHS_yc:         cmp.w   d6,d1
+                bhi.b   FHS_l
+                move.l  a2,(HBS_PTR).w
+                bra.w   HitByShotsHit
+FHS_skip:       lea.l   8(a2),a2
+                bra.b   FHS_l
+FHS_r:          rts
+; FastHitByLasers: HitByLasers (jumped to), the same, but only the laser
+; segments in use, listed at its first call in a game frame (HBL_OK).
+HBL_OK          equ     $5DE5
+HBL_PTR         equ     $5EB0
+HBL_LIST        equ     $5EB4                       ; the segments' addresses, then 0
+FastHitByLasers:
+                move.b  (GroundLaserActive).w,d2
+                tst.b   (HBL_OK).w
+                bne.b   FHL_have
+                st.b    (HBL_OK).w
+                lea.l   (HBL_LIST).w,a2
+                lea.l   (LaserSegments).w,a1
+                moveq   #7,d7
+FHL_b:          tst.w   (a1)
+                beq.b   FHL_bn
+                move.l  a1,(a2)+
+FHL_bn:         addq.l  #2,a1
+                dbra    d7,FHL_b
+                clr.l   (a2)
+FHL_have:       lea.l   (HBL_LIST).w,a2
+FHL_l:          move.l  (a2)+,d0
+                beq.b   FHL_r
+                movea.l d0,a1
+                move.w  (a1),d0
+                beq.b   FHL_l
+                move.w  $14(a1),d1
+                tst.b   d2
+                beq.b   FHL_n
+                addq.w  #2,d0
+                addq.w  #2,d1
+                moveq   #11,d5
+                bra.b   FHL_c
+FHL_n:          addq.w  #7,d0
+                addq.w  #7,d1
+                moveq   #7,d5
+FHL_c:          move.w  d5,d6
+                sub.w   d3,d0                       ; BoxTest's, inline
+                bpl.b   FHL_xr
+                neg.w   d0
+                bra.b   FHL_xc
+FHL_xr:         move.w  a3,d5
+FHL_xc:         cmp.w   d5,d0
+                bhi.b   FHL_l
+                sub.w   d4,d1
+                bpl.b   FHL_yr
+                neg.w   d1
+                bra.b   FHL_yc
+FHL_yr:         move.w  a4,d6
+FHL_yc:         cmp.w   d6,d1
+                bhi.b   FHL_l
+                clr.w   (a1)
+                subq.b  #1,(LaserCount).w
+                moveq   #1,d0
+                move.l  a2,(HBL_PTR).w
+                bsr.w   ObjDamage
+                movea.l (HBL_PTR).w,a2
+                bra.b   FHL_l
+FHL_r:          rts
+FastEnd:
+                ifgt    FastEnd-$5DE4
+                fail    "the engine's additions are over its end"
+                endc
+                dcb.b   $5DE4-FastEnd,0

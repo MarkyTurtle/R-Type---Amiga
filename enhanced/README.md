@@ -283,6 +283,14 @@ display now gets a new picture every frame, as in NZS:
   What stage 3 still misses is a stretch of about 60 frames where each picture has about 40
   large BOBs: the blitter alone needs more than two PAL frames a game frame there, so the game
   slows to about 17 game frames a second, as it did before.
+- **Cheaper collisions** (Dec 2026). Each object was tested against all 14 shot slots and all 8
+  laser segments, used or not, through `BoxTest`. `FastHitByShots` and `FastHitByLasers` (in
+  the engine's spare bytes at its end, jumped to from `HitByShots` and `HitByLasers`) list the
+  ones in use once a game frame (`LoopWaitHook` clears `HBS_OK`/`HBL_OK`) and test only those,
+  `BoxTest` inline, in the same order; a hit goes on as before. The collisions went from about
+  10% of the time on stages 1 and 5's busiest stretches to about 5.5%; PAL frames with a new
+  picture there: stage 1's boss 87.2 -> 88.2%, stage 3's early stretch 88.8 -> 89.4%, stage
+  5's 96.7 -> 97.0%. `level_run.py`: every level the same as the original for 2500 frames.
 - The ship, Bits and Force are sprites, moved every VBL as before. In play the ship gets its
   update every VBL even when there's no flip.
 - **The enemy bullets as hardware sprites** (Dec 2026; `sprite bullets` on the options page, on
@@ -440,7 +448,7 @@ space (`src/cheats.s`).
 |---|---|
 | `$00000–$000A3` | 68000 vectors |
 | `$000A4–$05DE3` | the engine (code, variables, stack, disk code, file table) |
-| `$05DE4–$05FFF` | free (540 bytes) |
+| `$05DE4–$05FFF` | the collision lists (`FastHitByShots`, `FastHitByLasers`: the shots and laser segments in use, made once a game frame); the rest free |
 | `$06000–$2D1B9` | the `$6000` graphics block (its last 950 bytes lie under screen A) |
 | `$2D1BA–$48BB9` | the original's screens A and B; in play the scroller's three buffers (`$2D1BA–$4721D`), `SHADOW` and the two rectangle lists (to `$47A3F`), the rest unused |
 | `$48BBA–$490A1` | line-offset tables |

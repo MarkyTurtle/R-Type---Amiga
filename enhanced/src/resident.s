@@ -338,7 +338,9 @@ SpriteBullets:  dc.b    $FF
 ; other buffer, and the logic only changes the pristine buffer, the draw
 ; lists and the game), and DispFrameDone waits for the flip before it draws.
 LoopWaitHook:
-                tst.b   (DispMode).l
+                clr.w   (HBS_OK).l              ; (a new game frame: FastHitByShots lists
+                tst.b   (DispMode).l            ;  the shots again, FastHitByLasers the
+                                                ;  lasers: HBS_OK, HBL_OK)
                 beq.b   .o
                 cmp.b   d0,d0                   ; (Z set)
                 rts
