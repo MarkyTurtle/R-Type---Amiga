@@ -93,6 +93,8 @@ WORK_END        equ     LIST2+MAXRECT*8
                 ifgt    PF_LINES*PF_LINE+2*270+4-STRIDE   ; (stage 1: 268 columns)
                 fail    "no room for the corkscrew's run-on"
                 endc
+LOOP_MAXCOL     equ     266             ; the buffers' first column at most, a level's
+                                        ;  loop carried on (LoopShift): within the above
 
 ; a draw (DispClipBlit's list): its key, place in the level, size, graphics
 D_CALL          equ     0
@@ -146,7 +148,10 @@ DrawSX          equ     NowStep+2               ; the scroll this game frame's d
 DrawSY          equ     DrawSX+2                ;  made at (their place in the level less
                                                 ;  it: on the screen - level 5's boss
                                                 ;  loop changes ScrollX after them)
-VARS_END        equ     DrawSY+2
+LoopShift       equ     DrawSY+2                ; added to ScrollX for the buffers' column
+LastSX          equ     LoopShift+2             ;  (a level looping back), ScrollX last time
+BufCol          equ     LastSX+2                ; 2 x the buffers' first column (long)
+VARS_END        equ     BufCol+4
 
 HIDDEN_TILES    equ     2               ; the hidden column's tiles drawn a game frame (13 in 7)
 
@@ -1227,6 +1232,32 @@ DispDrawMap:
                 move.w  d1,(ScrollBplcon1).l
                 lsr.w   #$3,d0
                 and.w   #$FFFE,d0               ; d0 = 2 x the first column (as DrawMap)
+                ; A level that loops back (level 5's boss: ScrollX from $BC0 back to
+                ; $B40 while the map's columns there repeat) is carried on in the
+                ; buffers: their column goes on to the right (ScrollX + LoopShift),
+                ; and only the new columns are drawn, as the map against SHADOW
+                ; finds them - not the whole screen again.  Until the run-on is used
+                ; up (LOOP_MAXCOL): then back where ScrollX is, all drawn again.
+                move.w  (ScrollX).l,d1
+                move.w  d1,d2
+                sub.w   (LastSX).l,d2
+                move.w  d1,(LastSX).l
+                cmp.w   #-16,d2                 ; back a column or more: by whole columns
+                bgt.b   .lp
+                neg.w   d2
+                add.w   #15,d2
+                and.w   #$FFF0,d2
+                add.w   d2,(LoopShift).l
+.lp:            add.w   (LoopShift).l,d1
+                lsr.w   #4,d1
+                cmp.w   #LOOP_MAXCOL,d1
+                bls.b   .lc
+                clr.w   (LoopShift).l
+                move.w  (ScrollX).l,d1
+                lsr.w   #4,d1
+.lc:            add.w   d1,d1
+                and.l   #$FFFF,d1
+                move.l  d1,(BufCol).l           ; 2 x the buffers' first column
                 move.w  (ScrollY).l,d2
                 move.w  d2,d3
                 and.w   #$F,d3
@@ -1239,14 +1270,17 @@ DispDrawMap:
                 divu.w  #PF_ROWS,d4
                 swap    d4                      ; d4 = its slot: map row mod 13
                 move.w  d4,(FirstSlot).l
-                move.w  d0,(CurS).l             ; this game frame's scroll, for both
+                move.w  (BufCol+2).l,(CurS).l   ; this game frame's scroll, for both
                 lsl.w   #4,d4                   ;  of its pictures
                 add.w   d3,d4
                 move.w  d4,(CurV).l             ; the screen's top line in the buffers
                 st.b    (TickPending).l
                 lea.l   (Buf0).l,a5             ; (for the tile changes: DrawTile)
                 ; 2. the map against SHADOW
-.scan:          bsr.w   ShadowFollow            ; SHADOW moved with the scroll
+.scan:          move.w  d0,-(a7)
+                move.w  (BufCol+2).l,d0
+                bsr.w   ShadowFollow            ; SHADOW moved with the scroll
+                move.w  (a7)+,d0
                 lea.l   (ROW_TABLE).l,a0
                 movea.l (a0,d2.w),a0
                 adda.l  d0,a0                   ; a0 = the first cell
@@ -1265,7 +1299,7 @@ DispDrawMap:
                 move.w  d4,d6                   ; d6 = the row's first tile in the
                 mulu.w  #16*PF_LINE,d6          ;  pristine buffer, a4 = its SHADOW (each
                 add.l   #PRIS,d6                ;  on from row to row)
-                add.l   d0,d6
+                add.l   (BufCol).l,d6
                 move.w  d4,d7
                 mulu.w  #2*PF_COLS,d7
                 lea.l   (SHADOW).l,a4
@@ -1295,7 +1329,7 @@ DispDrawMap:
                 bne.b   .nw
                 moveq   #0,d4                   ; (the buffer's top row next)
                 move.l  #PRIS,d6
-                add.l   d0,d6
+                add.l   (BufCol).l,d6
                 lea.l   (SHADOW).l,a4
 .nw:            dbra    d3,.row
                 raster  RASTER_LOGIC
