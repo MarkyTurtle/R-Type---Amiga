@@ -142,7 +142,11 @@ DrawIdx         equ     ShowIdx+2               ; the one drawn next
 Queued          equ     DrawIdx+2               ; pictures drawn, waiting to be shown
 LastShowAt      equ     Queued+2                ; the frame (CoperCount) the last one is due
 NowStep         equ     LastShowAt+2            ; the game frame's own picture's step
-VARS_END        equ     NowStep+2
+DrawSX          equ     NowStep+2               ; the scroll this game frame's draws were
+DrawSY          equ     DrawSX+2                ;  made at (their place in the level less
+                                                ;  it: on the screen - level 5's boss
+                                                ;  loop changes ScrollX after them)
+VARS_END        equ     DrawSY+2
 
 HIDDEN_TILES    equ     2               ; the hidden column's tiles drawn a game frame (13 in 7)
 
@@ -1466,6 +1470,8 @@ DispRecObj:
                 move.w  $C(a0),d0
                 add.w   (ScrollY).l,d0
                 move.w  d0,(a3)+                ; D_Y
+                move.w  (ScrollX).l,(DrawSX).l
+                move.w  (ScrollY).l,(DrawSY).l
                 move.w  d1,(a3)+                ; D_SIZE_W
                 move.l  a2,(a3)+                ; D_GFX
                 move.l  d4,(a3)+                ; D_MASK
@@ -1488,6 +1494,8 @@ DispRecBob:
                 move.w  d0,D_X(a4)              ; in the level
                 add.w   (ScrollY).l,d3
                 move.w  d3,D_Y(a4)
+                move.w  (ScrollX).l,(DrawSX).l
+                move.w  (ScrollY).l,(DrawSY).l
                 move.w  d1,D_SIZE_W(a4)
                 move.l  a1,D_GFX(a4)
                 move.l  a2,D_MASK(a4)
@@ -1775,11 +1783,11 @@ RenderMid:      bsr.w   Bring
                 bsr.w   SprPicStart             ; (the picture's sprite bullets: none yet)
                 movea.l a2,a4                   ; a4 = the half-way list, or 0
                 move.w  (FineScrollX).l,d0      ; from the level to the screen: x + OffX
-                sub.w   (ScrollX).l,d0          ;  in the buffer's pixels (less its
+                sub.w   (DrawSX).l,d0           ;  in the buffer's pixels (less its
                 sub.w   #VIEW_LEFT,d0           ;  left margin), y + OffY in the
-                move.w  d0,(OffX).l             ;  screen's lines
-                move.w  #-VIEW_TOP,d0
-                sub.w   (ScrollY).l,d0
+                move.w  d0,(OffX).l             ;  screen's lines (at the scroll the
+                move.w  #-VIEW_TOP,d0           ;  draws were made at)
+                sub.w   (DrawSY).l,d0
                 move.w  d0,(OffY).l
                 subq.w  #1,d6
                 bmi.w   .r
