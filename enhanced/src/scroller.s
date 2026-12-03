@@ -106,6 +106,8 @@ D_GFX           equ     20
 D_MASK          equ     24
 D_SIZE          equ     28
 MAXDRAW         equ     100
+MID_NEAR        equ     32                      ; a draw's move in a game frame, at most,
+                                                ;  to be the same one half way
 MID_LIST        equ     DRAW_LISTS+2*MAXDRAW*D_SIZE ; the half-way picture: x, y, and the
                                                 ;  draw whose graphics (this one's, or the
                                                 ;  last game frame's for one held)
@@ -1687,9 +1689,10 @@ Render1:
                 subq.w  #1,d4
                 bmi.w   .go
                 moveq   #0,d3                   ; d3 = where to search from (index)
-.e:             move.w  d5,d2                   ; d2 = entries left to try
+.e:             bclr    #16,d3
+                move.w  d5,d2                   ; d2 = entries left to try
                 subq.w  #1,d2
-                bmi.b   .new
+                bmi.w   .new
                 move.w  d3,d7
 .s:             cmp.w   d5,d7
                 bcs.b   .s1
@@ -1707,8 +1710,22 @@ Render1:
                 bne.b   .no
                 cmpm.w  (a5)+,(a4)+
                 bne.b   .no
-                movea.l d1,a4                   ; found
-                addq.w  #1,d7
+                movea.l d1,a4                   ; the key: near where it was? (Draws
+                move.w  D_X(a3),d0              ;  alike - enemy bullets, objects drawn
+                sub.w   D_X(a4),d0              ;  by ObjAnimDraw - have one key: when
+                bpl.b   .ax                     ;  one of them comes or goes the next
+                neg.w   d0                      ;  would be matched with another, and
+.ax:            cmp.w   #MID_NEAR,d0            ;  drawn half way between the two - a
+                bhi.b   .far                    ;  big one seen to jump and come back;
+                                                ;  or all of them at a jump of the
+                                                ;  scroll, level 5's boss loop)
+                move.w  D_Y(a3),d0
+                sub.w   D_Y(a4),d0
+                bpl.b   .ay
+                neg.w   d0
+.ay:            cmp.w   #MID_NEAR,d0
+                bhi.b   .far
+                addq.w  #1,d7                   ; found
                 move.w  d7,d3
                 move.l  D_CALL(a3),d0           ; the red crystal's helix: held where it
                 cmp.l   #UpdateAntiAirLaser,d0  ;  was (its six frames are its phase, which
@@ -1727,10 +1744,17 @@ Render1:
                 add.w   D_Y(a4),d1
                 asr.w   #1,d1
                 bra.b   .put
+.far:           bset    #16,d3                  ; (one too far: noted)
 .no:            addq.w  #1,d7
                 dbra    d2,.s
-.new:           move.w  #$8000,d0               ; (not found: new since the last game
-                                                ;  frame, it isn't in this picture)
+.new:           btst    #16,d3                  ; not found: moved further than
+                beq.b   .gone                   ;  MID_NEAR - where it is now
+                movea.l a3,a5
+                move.w  D_X(a3),d0
+                move.w  D_Y(a3),d1
+                bra.b   .put
+.gone:          move.w  #$8000,d0               ; (or new since the last game frame: it
+                                                ;  isn't in this picture)
 .put:           move.w  d0,(a2)+
                 move.w  d1,(a2)+
                 move.l  a5,(a2)+
