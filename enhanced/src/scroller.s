@@ -107,6 +107,10 @@ D_GFX           equ     20
 D_MASK          equ     24
 D_SIZE          equ     28
 MAXDRAW         equ     100
+ALL_ROWS        equ     94                      ; a whole buffer's copy: 9 blits of 94 rows
+                ifne    846-(846/ALL_ROWS)*ALL_ROWS
+                fail    "ALL_ROWS doesn't divide a buffer's 846 rows"
+                endc
 MID_NEAR        equ     32                      ; a draw's move in a game frame, at most,
                                                 ;  to be the same one half way
 MID_LIST        equ     DRAW_LISTS+2*MAXDRAW*D_SIZE ; the half-way picture: x, y, and the
@@ -1249,8 +1253,12 @@ Bring:
                 move.l  B_BASE(a5),d7
                 subq.l  #2,d7
                 move.l  d7,$54(a6)
-                move.w  #(846<<6)|PF_COLS,$58(a6)
-                bra.b   .done
+                moveq   #846/ALL_ROWS-1,d7      ; in pieces: the blitter is nasty, so
+.all:           move.w  #(ALL_ROWS<<6)|PF_COLS,$58(a6) ; the CPU waits out a blit - in
+.wa:            btst.b  #$6,$2(a6)              ;  one of 846 rows the copper interrupt
+                bne.b   .wa                     ;  was held past the next frame's start
+                dbra    d7,.all                 ;  (SubList not set up again: a black
+                bra.b   .done                   ;  frame); the pointers go on between
 .rects:         move.w  B_N(a5),d7
                 beq.b   .done
                 clr.w   B_N(a5)
@@ -1271,7 +1279,9 @@ Bring:
                 swap    d4
                 move.w  d4,$58(a6)
                 dbra    d7,.rect
-.done:          move.l  #$FFFF0000,$44(a6)      ; (as GameFrame leaves them for BOBs)
+.done:          btst.b  #$6,$2(a6)              ; (not while the last one runs)
+                bne.b   .done
+                move.l  #$FFFF0000,$44(a6)      ; (as GameFrame leaves them for BOBs)
                 movem.l (a7)+,d6/a0/a2
                 rts
 

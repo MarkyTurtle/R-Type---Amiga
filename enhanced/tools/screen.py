@@ -144,7 +144,8 @@ class Title:
         adat, bdat, cdat = c16(0x74), c16(0x72), c16(0x70)
         step = -2 if desc else 2
         if not desc:
-            return self._blit_rows(h, w, use, ash, bsh, mt, fwm, lwm, ptr, mod, adat, bdat, cdat)
+            self._blit_rows(h, w, use, ash, bsh, mt, fwm, lwm, ptr, mod, adat, bdat, cdat)
+            return self._blit_end(ptr, use)
         olda = oldb = 0
         for y in range(h):
             for x in range(w):
@@ -166,6 +167,18 @@ class Title:
                     if use & bit: ptr[k] += step
             for k, bit in (('a', 8), ('b', 4), ('c', 2), ('d', 1)):
                 if use & bit: ptr[k] += -mod[k] if desc else mod[k]
+        self._blit_end(ptr, use)
+
+    def _blit_end(self, ptr, use):
+        """the pointers of the channels used left past the blit, as the blitter leaves
+        them (a blit started again with only BLTSIZE goes on from there)"""
+        for k, bit, r in (('a', 8, 0x50), ('b', 4, 0x4C), ('c', 2, 0x48), ('d', 1, 0x54)):
+            if use & bit:
+                self._setreg(r, ptr[k] >> 16)
+                self._setreg(r + 2, ptr[k] & 0xFFFF)
+
+    def _setreg(self, r, v):
+        self.w16(CUSTOM + r, v)
 
     def _blit_rows(self, h, w, use, ash, bsh, mt, fwm, lwm, ptr, mod, adat, bdat, cdat):
         """an ascending blit a row at a time: each row's words as one big integer"""

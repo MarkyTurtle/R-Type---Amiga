@@ -44,6 +44,9 @@ class DrawingMachine(timing.Machine):
         self.mem.w16(a & 0x7FFFF, v & 0xFFFF)
     blit = Title.blit
     _blit_rows = Title._blit_rows
+    _blit_end = Title._blit_end
+    def _setreg(self, r, v):
+        self.regs[r] = v & 0xFFFF
 
     def interrupt(self, req):
         db = self.mem.r32(self.g['DrawBuffer'])
