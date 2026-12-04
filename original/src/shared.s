@@ -24,114 +24,114 @@ AUD0LC          equ     $0A0
 
                 org     $4A300
 JinglePlayer:
-                movem.l a0-a3,-(a7)
+                movem.l a0-a3,-(a7)     ; save the work registers
                 lea.l   JingleState(pc),a0      ; song row pointer, pattern row pointer
-                movem.l (a0)+,a1-a2
+                movem.l (a0)+,a1-a2     ; a1 = song row, a2 = pattern row (as the last call left them)
                 tst.b   d0                      ; 0: only the d4 / d3 commands (nothing plays if both are 0)
-                beq.w   .4A346
+                beq.w   .4A346          ; (0: to the d4 commands)
                 cmpi.b  #$FF,d0                 ; $FF: start the song on four channels, looping
-                bne.b   .4A336
+                bne.b   .4A336          ; (not $FF: the other d0 commands)
                 lea.l   JingleSequence(pc),a0   ; (this build has one song)
-                move.l  a0,d0
-                lea.l   SongPos(pc),a0
+                move.l  a0,d0           ; the song:
+                lea.l   SongPos(pc),a0  ; its current row
                 move.l  d0,(a0)
-                lea.l   SongStart(pc),a0
+                lea.l   SongStart(pc),a0  ; and where a loop restarts
                 move.l  d0,(a0)
                 lea.l   PlayOnce(pc),a0         ; loop it
-                move.w  #$0,(a0)
-                bra.w   Jingle_Start4Ch
+                move.w  #$0,(a0)        ; (0: loop)
+                bra.w   Jingle_Start4Ch ; start it on four channels
 .4A336:
                 cmpi.b  #$1,d0                  ; 1: start a fade, then play
-                beq.w   .4A3F2
+                beq.w   .4A3F2          ; 1: fade
                 cmpi.b  #$2,d0                  ; 2: play the next step (fading if a fade was started)
-                beq.w   .4A3FA
+                beq.w   .4A3FA          ; 2: play
 .4A346:
                 tst.w   d4                      ; d4 = n << 8 | $FF: start, played once
-                beq.b   .4A398
-                moveq   #0,d0
-                move.b  d4,d0
-                lsr.w   #$8,d4
+                beq.b   .4A398          ; (no d4 command: to the d3 commands)
+                moveq   #0,d0           ; d0 = the low byte of d4: $FF = start,
+                move.b  d4,d0           ; other values = stop
+                lsr.w   #$8,d4          ; d4 = the song number
                 cmpi.b  #$FF,d0                 ; $FF?
                 bne.b   .4A380                  ; other d4: stop
                 cmpi.b  #$1,d4                  ; song n (both choices are the same song here)
-                bne.b   .4A362
-                lea.l   JingleSequence(pc),a0
+                bne.b   .4A362          ; (not song 1)
+                lea.l   JingleSequence(pc),a0  ; song 1
                 bra.b   .4A366
 .4A362:
-                lea.l   JingleSequence(pc),a0
+                lea.l   JingleSequence(pc),a0  ; song 2 (the same song here)
 .4A366:
-                move.l  a0,d0
-                lea.l   SongPos(pc),a0
-                lea.l   SongStart(pc),a1
+                move.l  a0,d0           ; the song:
+                lea.l   SongPos(pc),a0  ; its current row
+                lea.l   SongStart(pc),a1  ; and where a loop restarts
                 move.l  d0,(a0)
                 move.l  d0,(a1)
                 lea.l   PlayOnce(pc),a0         ; play once
-                move.w  #$1,(a0)
-                bra.w   Jingle_Start4Ch
+                move.w  #$1,(a0)        ; (1: play once)
+                bra.w   Jingle_Start4Ch ; start it on four channels
 .4A380:
                 bsr.w   JingleStop              ; stop: step the channels off
-                moveq   #0,d4
+                moveq   #0,d4           ; d4 = 0: playing on
                 lea.l   SongEnded(pc),a0        ; ended:
-                cmpi.w  #$1,(a0)
-                bne.w   Jingle_Exit
+                cmpi.w  #$1,(a0)        ; (ended?)
+                bne.w   Jingle_Exit     ; not yet: done
                 moveq   #-1,d4                  ; d4 = -1 and silence
-                bra.w   Jingle_Silence
+                bra.w   Jingle_Silence  ; stop the sound
 .4A398:
-                moveq   #0,d0
+                moveq   #0,d0           ; (no d3 command: nothing to do,
                 tst.b   d3                      ; d3 = $FF: start on channels 0-1
-                beq.w   Jingle_Exit
-                move.w  d3,d0
-                cmpi.b  #$FF,d0
+                beq.w   Jingle_Exit     ;  d0 = 0 back)
+                move.w  d3,d0           ; d3: $FF = start on channels 0-1,
+                cmpi.b  #$FF,d0         ; 1 or 2 = fade
                 bne.b   .4A3E2
                 tst.w   d1                      ; d1 picks the song (the same either way)
-                bne.b   .4A3BE
+                bne.b   .4A3BE          ; (d1 = 1: the other song)
                 lea.l   JingleSequence(pc),a0
-                move.l  a0,d0
-                lea.l   SongStart(pc),a0
+                move.l  a0,d0           ; the song:
+                lea.l   SongStart(pc),a0  ; where a loop restarts
                 move.l  d0,(a0)
-                lea.l   JingleSequence(pc),a0
+                lea.l   JingleSequence(pc),a0  ; and its first row
                 bra.b   .4A3CE
 .4A3BE:
-                lea.l   JingleSequence(pc),a0
+                lea.l   JingleSequence(pc),a0  ; the other song: the same here
                 move.l  a0,d0
-                lea.l   SongStart(pc),a0
+                lea.l   SongStart(pc),a0  ; where a loop restarts
                 move.l  d0,(a0)
-                lea.l   JingleSequence(pc),a0
+                lea.l   JingleSequence(pc),a0  ; and its first row
 .4A3CE:
                 move.l  a0,d0
-                lea.l   SongPos(pc),a0
+                lea.l   SongPos(pc),a0  ; the current row
                 move.l  d0,(a0)
                 lea.l   PlayOnce(pc),a0         ; loop it
-                move.w  #$0,(a0)
-                bra.w   Jingle_Start2Ch
+                move.w  #$0,(a0)        ; (0: loop)
+                bra.w   Jingle_Start2Ch ; start it on channels 0-1
 .4A3E2:
                 cmpi.b  #$1,d0                  ; d3 = 1 / 2: fade
                 beq.b   .4A3F2
                 cmpi.b  #$2,d0
                 beq.b   .4A3FA
-                bra.w   Jingle_Exit
+                bra.w   Jingle_Exit     ; other values: nothing
 .4A3F2:
                 lea.l   FadeCount(pc),a0        ; start fading (FadeCount = $3F marks it)
-                move.w  #$3F,(a0)
+                move.w  #$3F,(a0)       ; (FadeCount = $3F: fading)
 .4A3FA:
                 bsr.w   JingleStop              ; play on
                 move.w  FadeCount(pc),d0
                 cmpi.w  #$3F,d0                 ; fading?
-                bne.b   Jingle_Done
+                bne.b   Jingle_Done     ; not fading: play on
                 lea.l   FadeLevel(pc),a0        ; volumes 2 lower every frame,
                 cmpi.w  #$3E,(a0)               ; until $3E: silent (31 frames)
-                beq.b   Jingle_Silence
-                addq.w  #$2,(a0)
+                beq.b   Jingle_Silence  ; silent: stop
+                addq.w  #$2,(a0)        ; 2 lower
 Jingle_Done:
                 moveq   #4,d0                   ; still playing
-                moveq   #0,d4
+                moveq   #0,d4           ; (d4 = 0)
                 bra.w   Jingle_Exit
 Jingle_Silence:
                 moveq   #0,d0                   ; finished: d0 = 0
                 move.w  #$F,(CUSTOM+DMACON).l   ; audio DMA off on all four channels
 Jingle_Exit:
                 lea.l   ChannelBit(pc),a0       ; save the song and pattern row pointers
-                movem.l a1-a2,-(a0)
+                movem.l a1-a2,-(a0)     ; (JingleState: song row, pattern row)
                 movem.l (a7)+,a0-a3
                 rts
 FadeCount:
@@ -140,26 +140,26 @@ FadeLevel:
                 dc.w    $0000,$0000
 Jingle_Start2Ch:
                 lea.l   FadeCount(pc),a0        ; no fade
-                clr.w   $0(a0)
-                clr.w   $2(a0)
-                clr.w   $4(a0)
+                clr.w   $0(a0)          ; FadeCount,
+                clr.w   $2(a0)          ; FadeLevel,
+                clr.w   $4(a0)          ; and the word after it
                 lea.l   RowBytes(pc),a0         ; 2 channels: 4-byte song rows
                 move.w  #$4,(a0)
                 tst.w   d1                      ; d1 picks the song (the same either way)
-                bne.b   .4A45C
-                lea.l   JingleSequence(pc),a0
+                bne.b   .4A45C          ; (d1 = 1: the other song)
+                lea.l   JingleSequence(pc),a0  ; song 1
                 bra.b   .4A460
 .4A45C:
-                lea.l   JingleSequence(pc),a0
+                lea.l   JingleSequence(pc),a0  ; song 2 (the same song here)
 .4A460:
-                move.l  a0,d0
+                move.l  a0,d0           ; the song's first row
                 lea.l   SongPos(pc),a0
                 move.l  d0,(a0)
                 lea.l   ChannelsMinus1(pc),a0   ; channels 0-1
-                move.w  #$1,(a0)
+                move.w  #$1,(a0)        ; 2 - 1
                 lea.l   DmaChannels(pc),a0      ; DMA on for them
-                move.w  #$8203,(a0)
-                bsr.b   ClearRegs
+                move.w  #$8203,(a0)     ; DMACON: set, audio 0 and 1
+                bsr.b   ClearRegs       ; (no commands left in the registers)
                 bsr.w   StartChannelsA          ; first row from SongPos
                 bra.b   Jingle_Done
 Jingle_Start4Ch:
@@ -167,33 +167,33 @@ Jingle_Start4Ch:
                 move.w  #$0,(a0)
                 move.w  #$F,(CUSTOM+DMACON).l   ; audio DMA off
                 lea.l   FadeCount(pc),a0        ; no fade
-                clr.w   $0(a0)
-                clr.w   $2(a0)
-                clr.w   $4(a0)
+                clr.w   $0(a0)          ; FadeCount,
+                clr.w   $2(a0)          ; FadeLevel,
+                clr.w   $4(a0)          ; and the word after it
                 lea.l   RowBytes(pc),a0         ; 4 channels: 8-byte song rows
                 move.w  #$8,(a0)
-                lea.l   ChannelsMinus1(pc),a0
-                move.w  #$3,(a0)
+                lea.l   ChannelsMinus1(pc),a0  ; channels - 1:
+                move.w  #$3,(a0)        ; 4 - 1
                 lea.l   DmaChannels(pc),a0      ; DMA on for all four
-                move.w  #$820F,(a0)
-                bsr.b   ClearRegs
+                move.w  #$820F,(a0)     ; DMACON: set, audio 0-3
+                bsr.b   ClearRegs       ; (no commands left in the registers)
                 bsr.b   StartChannelsB          ; first row from SongStart
                 bra.w   Jingle_Done
 ClearRegs:
-                moveq   #0,d0
+                moveq   #0,d0           ; all the command registers cleared
                 moveq   #0,d1
                 moveq   #0,d2
                 moveq   #0,d3
                 moveq   #0,d4
                 rts
 JingleStop:
-                bsr.b   ClearRegs
+                bsr.b   ClearRegs       ; (no commands left in the registers)
                 lea.l   RowPhase(pc),a0         ; two frames a row:
                 cmpi.w  #$0,(a0)                ; first frame:
-                bne.b   Jingle_NextRow
-                move.w  #$1,(a0)
+                bne.b   Jingle_NextRow  ; second frame
+                move.w  #$1,(a0)        ; next call: the second frame
                 move.w  DmaOffMask(pc),d0       ; DMA off on the channels to retrigger
-                move.w  d0,(CUSTOM+DMACON).l
+                move.w  d0,(CUSTOM+DMACON).l  ; (DMACON: clear those bits)
                 rts
 RowBytes:
                 dc.w    $0000
@@ -214,25 +214,25 @@ Jingle_NextRow:
                 addq.w  #$4,a2                  ; next pattern row (4 bytes)
                 suba.w  RowBytes(pc),a1         ; same song row (PlayRow steps a1 over it again)
                 cmpi.b  #$FF,(a2)               ; pattern end (pattern 0's terminator)?
-                bne.b   Jingle_PlayRowA
+                bne.b   Jingle_PlayRowA ; (more of the pattern)
                 lea.l   NoteTable(pc),a2        ; back to row 0
                 adda.w  RowBytes(pc),a1         ; and on to the next song row
                 cmpi.b  #$FF,(a1)               ; end of the song?
-                bne.b   Jingle_PlayRowA
+                bne.b   Jingle_PlayRowA ; (more of the song)
                 lea.l   SongEnded(pc),a0        ; ended
                 move.w  #$1,(a0)
                 lea.l   PlayOnce(pc),a0         ; looping:
-                cmpi.w  #$1,(a0)
+                cmpi.w  #$1,(a0)        ; (once: stop here; the caller sees SongEnded)
                 bne.b   StartChannelsB          ; start again
                 rts
 StartChannelsA:
-                lea.l   SongPos(pc),a1
+                lea.l   SongPos(pc),a1  ; from SongPos (a tune's first row)
                 bra.b   Jingle_PlayRow
 StartChannelsB:
-                lea.l   SongStart(pc),a1
+                lea.l   SongStart(pc),a1  ; from SongStart (the loop point)
 Jingle_PlayRow:
-                movea.l (a1),a1
-                lea.l   NoteTable(pc),a2
+                movea.l (a1),a1         ; a1 = that song row
+                lea.l   NoteTable(pc),a2  ; a2 = pattern row 0 (the patterns' row offset)
 Jingle_PlayRowA:
                 move.w  ChannelsMinus1(pc),d4   ; channels - 1
                 lea.l   DmaOffMask(pc),a0       ; no channels to retrigger yet
@@ -246,39 +246,39 @@ Jingle_PlayRowA:
                 move.b  (a2,d0.l),d2            ; row: sample
                 move.b  $1(a2,d0.l),d1          ; note
                 asl.w   #$3,d2                  ; 8 bytes a sample
-                lea.l   SampleTable(pc),a0
+                lea.l   SampleTable(pc),a0  ; 8 bytes a sample: offset.l, 0.w, length.w
                 move.w  $6(a0,d2.l),$4(a3)      ; length (words)
                 move.l  (a0,d2.l),d2            ; offset into Samples
-                lea.l   Samples(pc),a0
-                adda.l  d2,a0
+                lea.l   Samples(pc),a0  ; the sample data
+                adda.l  d2,a0           ; + the sample's offset
                 move.l  a0,(a3)                 ; AUDxLC
                 moveq   #0,d2
-                move.w  d1,d2
+                move.w  d1,d2           ; d2 = the note as it is (bit 7: slide)
                 add.w   d3,d1                   ; note + transpose
-                asl.w   #$1,d1
+                asl.w   #$1,d1          ; 2 bytes a period
                 lea.l   PeriodTable(pc),a0      ; Amiga period
-                move.w  (a0,d1.l),d1
+                move.w  (a0,d1.l),d1    ; d1 = the note's period
                 moveq   #0,d3
-                exg.l   d2,d3
+                exg.l   d2,d3           ; d3 = the note as it is
                 bclr    #$7,d3                  ; bit 7 of the note: slide
-                beq.b   .4A5B2
+                beq.b   .4A5B2          ; (not a slide: the period as it is)
                 lea.l   LastPeriods(pc),a0      ; from the channel's last period
-                move.w  d4,d2
-                asl.w   #$1,d2
-                move.w  (a0,d2.l),d2
+                move.w  d4,d2           ; channel number,
+                asl.w   #$1,d2          ; x 2:
+                move.w  (a0,d2.l),d2    ; d2 = the channel's last period
                 btst.b  #$7,$3(a2,d0.l)         ; row flags bit 7: up or down
-                beq.b   .4A5AC
-                add.w   d2,d3
+                beq.b   .4A5AC          ; (clear: down)
+                add.w   d2,d3           ; up: last period + the step
                 bra.b   .4A5B0
 .4A5AC:
-                sub.w   d3,d2
+                sub.w   d3,d2           ; down: last period - the step
                 exg.l   d3,d2
 .4A5B0:
-                move.w  d3,d1
+                move.w  d3,d1           ; d1 = the slid period
 .4A5B2:
                 lea.l   LastPeriods(pc),a0
-                move.w  d4,d2
-                asl.w   #$1,d2
+                move.w  d4,d2           ; channel number,
+                asl.w   #$1,d2          ; x 2
                 move.w  d1,(a0,d2.l)            ; remember the period
                 move.w  d1,$6(a3)               ; AUDxPER
                 moveq   #0,d3
@@ -287,8 +287,8 @@ Jingle_PlayRowA:
                 move.b  $2(a2,d0.l),d2          ; volume
                 move.b  $3(a2,d0.l),d1          ; flags
                 move.w  FadeLevel(pc),d0        ; minus the fade,
-                cmp.w   d0,d2
-                bgt.b   .4A5DE
+                cmp.w   d0,d2           ; volume above the fade?
+                bgt.b   .4A5DE          ; yes: volume - fade
                 move.w  #$1,d2                  ; at least 1
                 bra.b   .4A5E0
 .4A5DE:
@@ -297,18 +297,18 @@ Jingle_PlayRowA:
                 move.w  d2,$8(a3)               ; AUDxVOL
                 adda.w  #$10,a3                 ; next Paula channel
                 addq.w  #$2,a1                  ; next song row entry
-                move.w  ChannelBit(pc),d0
+                move.w  ChannelBit(pc),d0  ; this channel's DMA bit
                 lea.l   DmaOffMask(pc),a0
                 btst    #$0,d1                  ; flags bit 0 clear:
-                bne.b   .4A5FA
+                bne.b   .4A5FA          ; (set: keep playing)
                 add.w   d0,(a0)                 ; retrigger this channel next row
 .4A5FA:
                 asl.w   #$1,d0                  ; next channel's DMA bit
-                move.w  d0,-$2(a0)
-                dbra    d4,.4A550
+                move.w  d0,-$2(a0)      ; (ChannelBit)
+                dbra    d4,.4A550       ; the next channel
                 movea.w DmaChannels(pc),a0      ; DMA on
                 move.w  a0,(CUSTOM+DMACON).l
-                lea.l   (CUSTOM+AUD0LC).l,a3
+                lea.l   (CUSTOM+AUD0LC).l,a3  ; a3 back at channel 0
                 rts
 JingleState:
                 dc.w    $0000,$0000,$0000,$0000

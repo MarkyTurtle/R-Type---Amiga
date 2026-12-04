@@ -28,7 +28,7 @@ With extra memory the game keeps a copy of the music there (stage 2 copies `$523
 
 **Version.** ExoticA files R-Type under the original TFMX format, together with Turrican, X-Out and Rock 'n Roll; TFMX Pro (Turrican II, Monkey Island, ...) and TFMX 7V came later. Its archive has the same tune as `mdat.title` (7,432 bytes) and `smpl.title` (115,968 bytes); ours are 7,444 and 116,160 bytes - probably the same data plus padding to the next part on the disk (not compared byte for byte). It lists the in-game music under a separate "Darius Zendeh" format, i.e. the small sequencer below.
 
-The data and replay work: `tools/render_music.py` runs the game's own TFMX replay in a 68000 emulator (init, start song 0, play every VBL, as stage 2 does) and the result is `music/songs/title.mp3`. `mdat.rtypetitle` + `smpl.rtypetitle` should also play in a TFMX-capable player (UADE / DeliTracker); not tried.
+The data and replay work: `tools/render_music.py` runs the game's own TFMX replay in a 68000 emulator (init, start song 0, play every VBL, as stage 2 does) and the result is `music/songs/title.mp3`. `mdat.rtypetitle` + `smpl.rtypetitle` also load and play in a TFMX player as they are: tried (4 Dec 2026) with Michael Schwendt's [libtfmxaudiodecoder](https://github.com/mschwendt/libtfmxaudiodecoder), an independent TFMX replay (it finds 2 songs, 4 voices). Its render of song 0 follows the game replay's (`title.mp3`) closely: the loudness over 50 ms steps correlates 0.92, in step, over the whole 2 minutes (the rest is the two mixers). Only the title tune is TFMX: the in-game tunes and jingles (below) are a different, much simpler format, which a TFMX player can't load.
 
 ## 2. In-game music and jingles: a small sample sequencer
 
@@ -111,6 +111,8 @@ Found by `tools/music_tables.py`, which also writes every instrument sample to `
 | level7 | `$582A4` | `$5A914` (8) | `$5A9AA` | `$5A954` | `$42`/`$62` |
 | level8 | `$5C1FE` | `$5DE82` (8) | `$5DF18` | `$5DEC2` | `$62` |
 | level8end | `$5F244` | `$60376` (8) | `$6040C` | `$603B6` | `$62` |
+
+**Source.** Every player is source now (4 Dec 2026): the shared one in `src/shared.s` (`JinglePlayer`), each level's in its `src/levels/levelN_b.s` (`LvMusic`, and level 8's `LvMusicEnd`), byte for byte. The level players were written from their `incbin`s by `tools/gen_music.py`, which follows the code from its entry, lines it up with the shared player's (216-235 of the 218-237 instructions match) and takes its names (`Jingle*` -> `Mus*`, or `End*` for the ending) and comments; the songs and pattern tables are named from the command handlers (`MusLevelTune`, `MusBossTune`/`MusBossLoop`, `MusStageClear`, `MusGameOver`, `MusGameStart`, `MusPatterns`, `MusTunePatterns`), written a row a line, and levels 5-8's two variables `MusPatternBase` and `MusPatternSize`. `tools/check_levelab.py` assembles each level's A and B together elsewhere and checks every player writes the same to the sound chip there.
 
 There are three variants of the player:
 - **Shared and levels 1–4:** fixed 98-byte (`$62`) patterns.

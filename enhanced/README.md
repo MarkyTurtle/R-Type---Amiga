@@ -27,8 +27,8 @@ sprite bullets, level 5's loop and the arcade-style options checked on the machi
 cheaper enemy bullets run through on both disks. Stage 3, the busiest, now misses the
 in-between picture in 3 game frames of 990 (22 at the start of the day). Next, in
 `../original/docs/TODO.md` section 7: the raster disk on the machines (how much the display's
-DMA takes), smaller logic savings (the map scan, the other per-object tests); then, low
-priority, the memory optimisations and CD32 pad support. A blitter queue is future work.
+DMA takes), smaller logic savings (the map scan, the other per-object tests). Future work: the
+memory optimisations, CD32 pad support and a blitter queue.
 
 ```sh
 python3 -I enhanced/tools/build.py       # -> enhanced/build/rtype.adf
