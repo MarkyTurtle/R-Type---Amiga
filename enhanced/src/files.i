@@ -65,10 +65,10 @@ MJ_SHIPMAP      equ     RES_ORG+120     ; ShipHitsMap (jsr): its GetMapCell - th
                                         ;  two points (Balanced)
 MJ_LASERMAP     equ     RES_ORG+126     ; UpdateAntiAirLaser (jsr): its top and bottom against
                                         ;  the map too (Balanced); then d1 + 14, d0 = d6
-DISP_ORG        equ     $7DB00          ; the scroller (scroller.s), in play only: past the
+DISP_ORG        equ     $7DA00          ; the scroller (scroller.s), in play only: past the
 DISP_LIMIT      equ     $80000          ;  draw lists, in the MFM buffer's, the high scores'
                                         ;  and the title menu's places (all free in play)
-DISP_LOAD       equ     $79C00          ; loaded there (under the MFM buffer and the draw
+DISP_LOAD       equ     $79A00          ; loaded there (under the MFM buffer and the draw
                                         ;  lists, above every level: build.py checks), then
                                         ;  copied up to DISP_ORG (LoadDisplay)
 DJ_DRAWMAP      equ     DISP_ORG+0
@@ -92,9 +92,9 @@ DJ_BULLETS      equ     DISP_ORG+66     ; UpdateEnemyBullets (jmp): in play Fast
 DJ_FORCESHIP    equ     DISP_ORG+72     ; HitByForceOrShip (jmp): in play FastForceOrShip,
                                         ;  the same tests, the Force's and the ship's boxes
                                         ;  worked out once (again after an interrupt)
-DRAW_LISTS      equ     $7C100          ; in play: the draw lists (from just under the MFM
-                                        ;  buffer's place, used only while loading; 768
-                                        ;  bytes lower since FastBullets, Dec 2026)
+DRAW_LISTS      equ     $7C000          ; in play: the draw lists (from just under the MFM
+                                        ;  buffer's place, used only while loading; 1K
+                                        ;  lower since FastBullets, Dec 2026)
 
 ; CheatFlags (in the engine, cheats.s): one bit per cheat
 CHEATB_SKIP     equ     0               ; N skips the stage

@@ -74,7 +74,7 @@ Mus_5C258:
                 lea.l   MusSongEnded(pc),a0 ; ended:
                 cmpi.w  #$1,(a0)        ; (ended?)
                 bne.w   MusExit         ; not yet: done
-                moveq   #$ff,d4         ; d4 = -1 and silence
+                moveq   #-1,d4         ; d4 = -1 and silence
                 bra.w   MusSilence      ; stop the sound
 Mus_5C270:
                 moveq   #$0,d0          ; (no d3 command: nothing to do,
@@ -2117,7 +2117,7 @@ End_5F2C4:
                 lea.l   EndSongEnded(pc),a0 ; ended:
                 cmpi.w  #$1,(a0)        ; (ended?)
                 bne.w   EndExit         ; not yet: done
-                moveq   #$ff,d4         ; d4 = -1 and silence
+                moveq   #-1,d4         ; d4 = -1 and silence
                 bra.w   EndSilence      ; stop the sound
 End_5F2DC:
                 moveq   #$0,d0          ; (no d3 command: nothing to do,

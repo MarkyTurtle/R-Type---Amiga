@@ -161,6 +161,8 @@ def vasm(ins, labels):
     op = re.sub(r'\$([0-9a-f]+)\.([wl])', r'($\1).\2', op)      # absolute: ($x).l
     op = op.replace(', ', ',')
     mn = ins.mnemonic
+    if mn == 'moveq':                                         # (vasm: a negative one signed)
+        op = re.sub(r'#\$([89a-f][0-9a-f]),', lambda m: '#%d,' % (int(m.group(1), 16) - 256), op)
     if re.match(r'b(tst|clr|set|chg)\.b$', mn) and re.search(r',d[0-7]$', op):
         mn = mn[:-2] + '.l'                                       # (on a data register: long)
     return '                %-8s%s' % (mn, op)

@@ -1703,8 +1703,7 @@ DispDrawMap:
                 suba.w  #2*PF_COLS,a2           ; a2 = to the next row's first cell
                 movea.l (LV_Tiles).l,a3
                 move.w  FirstSlot(pc),d4        ; d4 = the row's slot
-                move.l  #$4FFF4FFF,d5           ; (the tile and bit 14, the animation:
-.wait3:         btst.b  #$6,$2(a6)              ;  an animated cell never matches)
+.wait3:         btst.b  #$6,$2(a6)
                 bne.b   .wait3
                 move.l  #$FFFFFFFF,$44(a6)
                 move.l  #$09F00000,$40(a6)
@@ -1721,10 +1720,10 @@ DispDrawMap:
                 adda.w  d7,a4
                 moveq   #PF_ROWS-1,d3           ; (d3 counts as DrawMap's does: the tile
 .row:           moveq   #PF_COLS/2-1,d2         ;  animations use it)
-.col:           move.l  (a0)+,d1                ; the 20 shown cells two at a time
-                and.l   d5,d1
-                cmp.l   (a4)+,d1
-                dbne    d2,.col
+.col:           cmpm.l  (a0)+,(a4)+             ; the 20 shown cells two at a time, as
+                dbne    d2,.col                 ;  they are (SHADOW holds each cell's
+                                                ;  word; an animated one's drawn tile,
+                                                ;  bit 14 clear, so it never matches)
                 bne.b   .diff2
 .hidden:        movea.l d6,a1                   ; the hidden 21st column: no animation
                 lea.l   2*(PF_COLS-1)(a1),a1    ;  (when it is shown it is one of the
@@ -1762,15 +1761,18 @@ DispDrawMap:
                 bra.b   .hidden
 
 ; Cell: one shown cell, a0 / a4 at it in the map and SHADOW, a1 at its tile
-; in the pristine buffer, d6 = the row's first tile there: drawn if it
-; differs from SHADOW (an animated one through the level's animation, as
-; DrawMap calls it).  a0, a4 and a1 on to the next.
+; in the pristine buffer, d6 = the row's first tile there.  SHADOW holds the
+; cell's word as it was drawn (since Dec 2026: the scan compares the map's
+; words as they are, cmpm): a cell whose flags only changed (a hit) goes
+; into SHADOW and isn't drawn; one whose tile changed is drawn; an animated
+; one goes through the level's animation, as DrawMap calls it, and SHADOW
+; holds the tile it showed (bit 14 clear: it never matches the map, so the
+; animation runs every frame, as before).  a0, a4 and a1 on to the next.
 Cell:           move.w  (a0)+,d1
-                and.w   d5,d1
                 cmp.w   (a4)+,d1
                 beq.b   .next
                 btst    #$E,d1
-                beq.b   .draw
+                beq.b   .plain
                 movem.l d0/d2-d7/a1-a5,-(a7)    ; a tile animation (level 1's Blasters),
                 move.l  a1,d2                   ;  called as DrawMap calls it: d2 counts
                 sub.l   d6,d2                   ;  19 down to 0 along the row
@@ -1790,10 +1792,19 @@ Cell:           move.w  (a0)+,d1
                 movea.l (a4,d7.w),a4
                 jsr     (a4)
                 movem.l (a7)+,d0/d2-d7/a1-a5
-                and.w   #$FFF,d1
-                cmp.w   -2(a4),d1
+                and.w   #$FFF,d1                ; the tile it shows now
+                move.w  -2(a4),d7
+                and.w   #$FFF,d7
+                cmp.w   d7,d1
                 beq.b   .next
 .draw:          move.w  d1,-2(a4)
+                bsr.w   DrawTile
+                bra.b   .next
+.plain:         move.w  -2(a4),d7               ; not animated: the cell's word into
+                move.w  d1,-2(a4)               ;  SHADOW; drawn only if its tile changed
+                eor.w   d1,d7                   ;  (its flags change as it is hit, with
+                and.w   #$FFF,d7                ;  nothing to draw)
+                beq.b   .next
                 bsr.b   DrawTile
 .next:          addq.l  #2,a1
                 rts
@@ -1893,30 +1904,26 @@ AddRect:
 ; its rectangle, which Bring puts back.  The objects' frames have many
 ; (stage 3's most drawn, 23 rows, 10 of them blank): the blits 9-20% less
 ; over stages 1, 3, 5 and 7, twice a game frame.  The same picture.
-; In: d1 = BLTSIZE (rows << 8 | words, the shift word's with them), d3 = y,
-; a2, a3 = the graphics and mask (interleaved: a row is 4 plane-rows of
-; words - 1 words).  Out: the same for the rows drawn (none: BLTSIZE's rows
-; 0, skipped as the other empty ones are).  Each frame looked at once
-; (TRIM_TAB, by the mask and BLTSIZE: TRIM_N entries, by the mask's
-; address; emptied by DispEnter for each level's graphics).
-; Uses d4, d5, d7, a1.
+; The render looks each BOB up in TRIM_TAB itself (by the mask and
+; BLTSIZE: TRIM_N entries of 16 bytes, by the mask's address; emptied by
+; DispEnter for each level's graphics): the first drawn row's byte and row,
+; and BLTSIZE for the rows drawn (rows 0: all blank, skipped as the other
+; empty ones are).  TrimBob is the rest, for a frame not in the table yet:
+; In: d1 = BLTSIZE (rows << 8 | words, the shift word's with them), a3 =
+; the mask (interleaved: a row is 4 plane-rows of words - 1 words), a1 =
+; its entry.  Out: Z clear: the entry filled in; Z set: left as it is (no
+; rows, or a blit of the shift word only, as some objects make).
+; Uses d4, d5, d7.
 ;==============================================================================
 TrimBob:
                 cmp.w   #$100,d1                ; (no rows, or a blit of the shift word
-                bcs.b   .r0                     ;  only, no words of its own: as it is)
+                bcs.b   .as                     ;  only, no words of its own: as it is)
                 move.w  d1,d4
                 and.w   #62,d4
-                bne.b   .go
-.r0:            rts
-.go:            move.w  a3,d5                   ; the entry: by bits 4-10 of the mask's
-                and.w   #(TRIM_N-1)<<4,d5       ;  address
-                lea.l   (TRIM_TAB).l,a1
-                adda.w  d5,a1
-                cmpa.l  (a1),a3
                 bne.b   .scan
-                cmp.w   4(a1),d1
-                beq.b   .got
-.scan:          movem.l d0/d2/d6/a0/a2,-(a7)    ; (a frame not seen yet)
+.as:            moveq   #0,d4                   ; Z set: as it is
+                rts
+.scan:          movem.l d0/d2/d6/a0/a2,-(a7)
                 move.l  a3,(a1)
                 move.w  d1,4(a1)
                 moveq   #63,d6
@@ -1959,17 +1966,14 @@ TrimBob:
                 move.w  d0,6(a1)
                 move.w  d4,8(a1)
                 lsl.w   #8,d5
-                move.w  d5,10(a1)
                 bra.b   .done
-.none:          clr.w   10(a1)                  ; all blank: nothing drawn
-.done:          movem.l (a7)+,d0/d2/d6/a0/a2
-.got:           move.w  6(a1),d4                ; the first drawn row's byte
-                adda.w  d4,a2
-                adda.w  d4,a3
-                add.w   8(a1),d3                ; its row
-                and.w   #$FF,d1
-                or.w    10(a1),d1               ; the rows drawn << 8
-.r:             rts
+.none:          moveq   #0,d5                   ; all blank: nothing drawn
+.done:          and.w   #$FF,d1
+                or.w    d1,d5
+                move.w  d5,10(a1)               ; BLTSIZE for the rows drawn
+                movem.l (a7)+,d0/d2/d6/a0/a2
+                moveq   #1,d4                   ; Z clear: trimmed (the entry)
+                rts
 
 ;==============================================================================
 ; DispRecObj, DispRecBob: a BOB in a game frame, not drawn now: put on this
@@ -2360,7 +2364,20 @@ RenderMid:      bsr.w   Bring
 .bob:           move.w  D_SIZE_W(a1),d1
                 movea.l D_GFX(a1),a2
                 movea.l D_MASK(a1),a3
-                bsr.w   TrimBob                 ; (less its blank rows)
+                move.w  a3,d5                   ; less its blank rows (TrimBob's table:
+                and.w   #(TRIM_N-1)<<4,d5       ;  the entry for this mask)
+                lea.l   (TRIM_TAB).l,a1
+                adda.w  d5,a1
+                cmpa.l  (a1),a3
+                bne.w   .tnew
+                cmp.w   4(a1),d1
+                bne.w   .tnew
+.trim:          move.w  6(a1),d4                ; the first drawn row's byte
+                adda.w  d4,a2
+                adda.w  d4,a3
+                add.w   8(a1),d3                ; its row
+                move.w  10(a1),d1               ; BLTSIZE for the rows drawn
+.trimmed:
                 moveq   #63,d2
                 and.w   d1,d2                   ; d2 = blit width
                 lsr.w   #8,d1                   ; d1 = lines
@@ -2476,6 +2493,9 @@ RenderMid:      bsr.w   Bring
                 bsr.w   BlitPart
                 movem.l (a7)+,d6/a0/a4
                 bra.b   .skip
+.tnew:          bsr.w   TrimBob                 ; a frame not seen yet (or the entry
+                beq.w   .trimmed                ;  another's): looked at, or left as is
+                bra.w   .trim
 
 ; Bring: the buffer being drawn (a5, from DrawBuffer) set to this game frame's
 ; scroll and given what its list asks for from the pristine buffer.  Keeps

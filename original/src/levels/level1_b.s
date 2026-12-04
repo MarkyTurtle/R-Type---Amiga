@@ -65,7 +65,7 @@ Mus_5CA8A:
                 lea.l   MusSongEnded(pc),a0 ; ended:
                 cmpi.w  #$1,(a0)        ; (ended?)
                 bne.w   MusExit         ; not yet: done
-                moveq   #$ff,d4         ; d4 = -1 and silence
+                moveq   #-1,d4         ; d4 = -1 and silence
                 bra.w   MusSilence      ; stop the sound
 Mus_5CAA2:
                 moveq   #$0,d0          ; (no d3 command: nothing to do,
