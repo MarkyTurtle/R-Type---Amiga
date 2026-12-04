@@ -1,0 +1,104 @@
+"""The faster game logic against the original's: each level run twice from the same (enhanced)
+files, side by side, as level_run.py runs them:
+  - 'slow': the engine's original instructions put back where the enhanced engine jumps to a
+    faster version (FAST_HOOKS: the bytes from the original engine, game_low_000a4.bin), so
+    the original routines run;
+  - 'fast': as built.
+Every frame all of memory is compared (as level_run.py compares it: the engine, the objects,
+the level, not the stack or the screens), and the scroller's draw lists and variables, which
+the pictures and the sprite bullets are made from.  So the faster routines must play the same
+game and put the same things on the draw lists, frame for frame.
+
+Two settings: the options off (as level_run.py), then the Bits stopping bullets with full
+weapons (the Force and both Bits from the start, so the bullets meet them).
+
+    python3 enhanced/tools/logic_check.py [levels] [--frames N]
+"""
+import os, sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import numpy as np
+from screen import syms, BUILD, FILES, layout
+import level_run
+from level_run import Level, name_of, LEVEL_A
+
+# where the enhanced engine jumps to a faster routine: the original's bytes go back there.
+# Not HitByShots (FastHitByShots): it is not the original's word for word where the original
+# goes wrong.  A shot hitting a power-up carrier that survives it: ObjDamage releases the
+# power-up (ReleasePowerUp, a new object), which leaves a1 elsewhere, and the original's loop
+# goes on from there (stage 3, frame 1341 here: a1 odd - a 68000 takes an address error -
+# and a word of the engine's data cleared).  FastHitByShots takes each shot from its list.
+FAST_HOOKS = [('UpdateEnemyBullets', 6), ('HitByLasers', 6)]
+
+
+def hooks(g):
+    return [(g[k], n) for k, n in FAST_HOOKS]
+
+
+class Run(Level):
+    def __init__(self, n, slow, setting):
+        super().__init__(n, 'enh')
+        rs = syms('resident.bin.lst')
+        if setting:
+            self.w8(rs['BitsShield'], 0xFF)
+            self.w8(rs['Weapons'], 1)
+        if slow:
+            orig = open(os.path.join(FILES, 'game_low_000a4.bin'), 'rb').read()
+            for a, ln in hooks(self.g):
+                self.u.mem_write(a, orig[a - 0xA4:a - 0xA4 + ln])
+
+
+def regions(n, end, d):
+    r = [(0, 0x427E), (0x466E, 0x2D1BA - 0x466E),
+         (0x2D1BA + 2 * 0xDD00, LEVEL_A - 0x2D1BA - 2 * 0xDD00), (LEVEL_A, end - LEVEL_A)]
+    if n == 4:
+        r.append((end, 4472))
+    # the draw lists and the scroller's variables, but FastBullets' own
+    lo = layout()['DRAW_LISTS']
+    r.append((lo, d['FB_VARS'] - lo))
+    return r
+
+
+def run(n, frames, setting):
+    s, f = Run(n, True, setting), Run(n, False, setting)
+    d = syms('display.bin.lst')
+    skip = set()
+    for a, ln in hooks(f.g):
+        skip.update(range(a, a + ln))
+    skip.update(range(0x5DE4, 0x6000))          # (the fast collisions' lists, theirs only)
+    for fr in range(frames):
+        a, b = s.step(), f.step()
+        if not (a and b):
+            if a != b:
+                return fr, 'only one stopped coming back to the main loop'
+            return None
+        for addr, ln in regions(n, f.end, d):
+            ms = np.frombuffer(bytes(s.u.mem_read(addr, ln)), np.uint8)
+            mf = np.frombuffer(bytes(f.u.mem_read(addr, ln)), np.uint8)
+            idx = [i for i in np.nonzero(ms != mf)[0] if addr + int(i) not in skip]
+            if len(idx):
+                return fr, [(addr + int(i), int(ms[i]), int(mf[i])) for i in idx[:8]]
+    return None
+
+
+if __name__ == '__main__':
+    args = [a for a in sys.argv[1:] if not a.startswith('--')]
+    frames = 2500
+    if '--frames' in sys.argv:
+        frames = int(sys.argv[sys.argv.index('--frames') + 1]); args.remove(str(frames))
+    g = syms('game_low.bin.lst')
+    bad = 0
+    for n in [int(a) for a in args] or range(1, 9):
+        for setting, what in ((False, 'options off'), (True, 'bits stop bullets, full weapons')):
+            r = run(n, frames, setting)
+            if r is None:
+                print('level %d (%s): the same for %d frames' % (n, what, frames))
+                continue
+            bad += 1
+            fr, diff = r
+            if isinstance(diff, str):
+                print('level %d (%s): frame %d: %s' % (n, what, fr, diff))
+                continue
+            print('level %d (%s): DIFFERENT at frame %d:' % (n, what, fr))
+            for addr, vs, vf in diff:
+                print('   $%06X %-30s slow %02X  fast %02X' % (addr, name_of(g, addr) if addr < LEVEL_A else '', vs, vf))
+    sys.exit(1 if bad else 0)

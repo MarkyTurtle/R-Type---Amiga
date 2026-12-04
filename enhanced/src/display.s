@@ -39,7 +39,11 @@ CLIP_LINES      equ     192             ; lines shown
 ; whose x is off the left or right, even if a part of it would show).
 ;------------------------------------------------------------------------------
 DrawObjClip:
-                move.w  $A(a0),d0               ; (the two instructions the jmp replaced)
+                tst.b   (DispMode).l            ; in play: all of it in the scroller's
+                beq.b   .o                      ;  DispRecObj (the same tests, then onto
+                jmp     (DJ_RECOBJ).l           ;  its draw list, drawn later; the object
+                                                ;  is its key)
+.o:             move.w  $A(a0),d0               ; (the two instructions the jmp replaced)
                 add.w   (FineScrollX).l,d0
                 bmi.b   .r
                 cmp.w   #$170,d0
@@ -51,12 +55,9 @@ DrawObjClip:
                 movea.l a2,a3
                 adda.l  $10(a1),a3              ; mask
                 bclr.b  #$0,$23(a0)             ; white: the mask as the graphics too
-                beq.b   .g
-                movea.l a3,a2
-.g:             tst.b   (DispMode).l
                 beq.w   ClipBlit
-                jmp     (DJ_RECOBJ).l           ; (in play: onto the scroller's draw list,
-                                                ;  drawn later; the object is its key)
+                movea.l a3,a2
+                bra.w   ClipBlit
 .r:             rts
 
 ;------------------------------------------------------------------------------

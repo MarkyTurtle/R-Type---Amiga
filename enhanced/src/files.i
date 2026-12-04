@@ -65,10 +65,10 @@ MJ_SHIPMAP      equ     RES_ORG+120     ; ShipHitsMap (jsr): its GetMapCell - th
                                         ;  two points (Balanced)
 MJ_LASERMAP     equ     RES_ORG+126     ; UpdateAntiAirLaser (jsr): its top and bottom against
                                         ;  the map too (Balanced); then d1 + 14, d0 = d6
-DISP_ORG        equ     $7DE00          ; the scroller (scroller.s), in play only: past the
+DISP_ORG        equ     $7DC00          ; the scroller (scroller.s), in play only: past the
 DISP_LIMIT      equ     $80000          ;  draw lists, in the MFM buffer's, the high scores'
                                         ;  and the title menu's places (all free in play)
-DISP_LOAD       equ     $7A100          ; loaded there (under the MFM buffer and the draw
+DISP_LOAD       equ     $79E00          ; loaded there (under the MFM buffer and the draw
                                         ;  lists, above every level: build.py checks), then
                                         ;  copied up to DISP_ORG (LoadDisplay)
 DJ_DRAWMAP      equ     DISP_ORG+0
@@ -86,8 +86,12 @@ DJ_SPRITES      equ     DISP_ORG+54     ; each frame (CopperInt's end): ForceMap
 DJ_LASER        equ     DISP_ORG+60     ; LaserMapHook in play: LaserMap, the red laser's top
                                         ;  and bottom (and when fired the cells before the
                                         ;  ship) against the map
-DRAW_LISTS      equ     $7C400          ; in play: the draw lists (the MFM buffer's place,
-                                        ;  used only while loading)
+DJ_BULLETS      equ     DISP_ORG+66     ; UpdateEnemyBullets (jmp): in play FastBullets, the
+                                        ;  same game, the boxes worked out once a frame and
+                                        ;  the bullets put on the draw list directly
+DRAW_LISTS      equ     $7C200          ; in play: the draw lists (from just under the MFM
+                                        ;  buffer's place, used only while loading; 512
+                                        ;  bytes lower since FastBullets, Dec 2026)
 
 ; CheatFlags (in the engine, cheats.s): one bit per cheat
 CHEATB_SKIP     equ     0               ; N skips the stage

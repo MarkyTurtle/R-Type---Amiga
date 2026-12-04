@@ -1718,7 +1718,8 @@ FireEnemyBullet:
 ; map cell or the Force starts a 4-frame burst (+8 counts it, the frame
 ; pointer steps by $E0) - the Force absorbs bullets.
 UpdateEnemyBullets:
-                move.w  #$30,$60(a6)
+                jmp     (DJ_BULLETS).l              ; (enhanced: move.w #$30,$60(a6); in play
+                                                    ;  FastBullets, scroller.s: the same, faster)
                 move.w  #$30,$66(a6)
                 moveq   #15,d7
                 lea.l   (EnemyBullets).l,a3
@@ -1794,6 +1795,10 @@ UpdateEnemyBullets:
                 adda.l  #$70,a2
                 move.w  #$E02,d1
                 bsr.w   BlitBob
+EnemyBulletDrawn equ    *                           ; (enhanced: BlitBob's return, the key
+                                                    ;  FastBullets puts on the draw list;
+                ifeq    EnemyBulletDrawn            ;  the ifeq only so that the listing,
+                endc                                ;  and game_syms.i, have it)
 .01450:
                 adda.l  #$E,a3
                 dbra    d7,.01368

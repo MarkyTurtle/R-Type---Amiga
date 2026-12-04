@@ -86,6 +86,7 @@ jobs:
           python3 -I enhanced/tools/test_disk.py
           python3 -I enhanced/tools/test_menu.py
           python3 -I enhanced/tools/level_run.py --frames 2500
+          python3 -I enhanced/tools/logic_check.py --frames 2500
           python3 -I enhanced/tools/screen_compare.py 1 --frames 1000
           python3 -I enhanced/tools/screen_compare.py 3 --frames 600
           python3 -I enhanced/tools/screen_compare.py 5 --frames 3050

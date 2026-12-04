@@ -272,6 +272,7 @@ def main():
         # what each level uses above its file: level 4's LevelInit copies its map to LvEnd
         top = lsyms['LvEnd'] + (13 * 0x158 if n == 4 else 0)
         assert top <= 0x7C400, 'level %d reaches the MFM buffer' % n
+        assert top <= fid['DRAW_LISTS'], 'level %d reaches the draw lists' % n
         levels[n] = top
     assert sorted(files) == list(range(fid['NFILES']))
     assert fid['DISP_LOAD'] + fid['DISP_LIMIT'] - fid['DISP_ORG'] <= fid['DRAW_LISTS'], \
