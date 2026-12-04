@@ -178,10 +178,10 @@ place of `btst`, the same size): `level8.s` under `ENHANCED`, which `tools/build
 The original redraws the whole background, 20 x 13 tiles, into the back buffer every frame:
 about 128K cycles of each 25 Hz frame (90% of a PAL frame) on every stage. `src/scroller.s`
 draws only what changes. It's a file of its own (about 6K, with 50 Hz, the sprite bullets and the
-faster logic that only play needs, whose sprite data takes the rest of its 9K), loaded
-with every level. It runs at `$7DC00`, past its draw lists, in the byte loader's MFM buffer and
+faster logic that only play needs, whose sprite data takes the rest of its 9.25K), loaded
+with every level. It runs at `$7DB00`, past its draw lists, in the byte loader's MFM buffer and
 the title's places, all free in play. As the MFM buffer is in use while the file loads, it is
-loaded to `$79E00` (under the draw lists, above every level's data) and `LoadDisplay` copies it
+loaded to `$79C00` (under the draw lists, above every level's data) and `LoadDisplay` copies it
 up; nothing more loads until the next stage. It's used from `StartLevel` until the
 next stage-clear, game-over or ending text, or the title. Those screens keep the original's
 layout (the hook in `ClearPlayfield` switches between the two).
@@ -228,8 +228,8 @@ layout (the hook in `ClearPlayfield` switches between the two).
   more than two (stage 7 had 56, stage 4 6, stage 3 1).
 
 Memory in play: the buffers end at `$4721E`, then the shadow and the two lists (2.1K); `$47A40`–
-`$48BB9` (4.4K) is free. The top block is free up to `$7C200`, where the scroller's draw lists and variables
-start (`$7C200`–`$7DBFF`, mostly in the byte loader's MFM buffer, which is only used while loading);
+`$48BB9` (4.4K) is free. The top block is free up to `$7C100`, where the scroller's draw lists and variables
+start (`$7C100`–`$7DAFF`, mostly in the byte loader's MFM buffer, which is only used while loading);
 `build.py` prints it per stage (below, *Memory during play*).
 
 `tools/screen_compare.py` checks what the display shows (through the copper list's bitplane
@@ -278,7 +278,7 @@ display now gets a new picture every frame, as in NZS:
   new pictures in 96-100% of PAL frames on every stage (78-100% without), measured with
   `tools/timing.py` over 1000 game frames a stage. The logic is never more than one picture
   ahead, and the ship is a sprite moved in the VBL, so the controls are as quick as before.
-- **A third shown buffer** (stages 2-8, at `$73734–$7C1FF` under the draw lists; stage 1 has no
+- **A third shown buffer** (stages 2-8, at `$73634–$7C0FF` under the draw lists; stage 1 has no
   room). The pictures queue up in the shown buffers, round in turn: each is drawn as soon as a
   buffer is free (`WaitFree`) and shown when its step has passed since the last flip, 1 frame
   after an in-between picture or 2 after a game frame's own picture with none before it
@@ -315,9 +315,22 @@ display now gets a new picture every frame, as in NZS:
   in-between picture 22 -> 11 of 990 (`misses.py`), PAL frames with a new picture 97.0 ->
   97.7%; the others 100%. `logic_check.py` checks `FastBullets` against the original's
   routine, and both builds were compared frame by frame (the draw lists and the game) over
-  2000 frames of every stage. Room for it: the draw lists and the scroller moved 512 bytes
-  down (`DRAW_LISTS` `$7C200`, `DISP_ORG` `$7DC00`), and the scroller reaches its own
-  variables PC-relative and the engine's with short addresses.
+  2000 frames of every stage.
+- **Cheaper Force and ship collisions** (Dec 2026). `HitByForceOrShip` worked out the Force's
+  box and the ship's for every object, then two `BoxTest` calls. In play it jumps to the
+  scroller's `FastForceOrShip` (`DJ_FORCESHIP`): the boxes worked out once (`FC_*`), and again
+  at each game frame and whenever an interrupt has run since (the VBL moves the ship, the copper
+  interrupt the Force: `VblCountLo`, `CoperCount`), so each object meets them as the original
+  would; `BoxTest`'s tests inline, the same. A touch goes on as before (`ObjDamage`, or on at
+  `ForceShipHit` in the engine). Stage 3: 11 -> 9 game frames without an in-between picture,
+  97.8% of PAL frames with a new picture. `logic_check.py` checks it against the original on
+  20000 random boxes too (in the level runs nothing touches the ship, which stands still).
+- Room for these: the draw lists and the scroller moved 768 bytes down (`DRAW_LISTS` `$7C100`,
+  `DISP_ORG` `$7DB00`); the scroller reaches its own variables PC-relative and the engine's
+  with short addresses, and its branches are short where they can be. The map scan (about 9K
+  cycles a game frame) was looked at: comparing the map's words as they are, without the mask,
+  would save about 2K but change what `SHADOW` holds for the animated and hidden tiles; not
+  done.
 - The ship, Bits and Force are sprites, moved every VBL as before. In play the ship gets its
   update every VBL even when there's no flip.
 - **The enemy bullets as hardware sprites** (Dec 2026; `sprite bullets` on the options page, on
@@ -365,7 +378,7 @@ The copper's COLOR00 write is turned off meanwhile, so a colour carries on past 
 frame. CI attaches it as **R-Type-enhanced-raster-adf**.
 
 Measured (`tools/timing.py --fixed`, Dec 2026): a new picture in 98-100% of the PAL frames over
-each stage (stage 3 97.7%, the others 100%); in the busiest stretches, before the cheaper enemy
+each stage (stage 3 97.8%, the others 100%); in the busiest stretches, before the cheaper enemy
 bullets, stage 1's boss 88.2%, stage 3's early stretch 89.4% and stage 5's 97.0% (the
 stage-clear screens, which count the bonus at their own pace, left out).
 The game stays at 25 game frames a second, slowing only where the original does (stage 3).
@@ -449,8 +462,8 @@ the hooks are files of their own, split so that the top of memory is free during
   Stage 2 loads it once to `RES_ORG` (`$49D48`), the gap between the object table and the level
   file at `$4A2E4` (`RES_LIMIT`), which nothing else uses. Engine symbols below `$8000` are
   reached with short addresses, its own variables PC-relative where the 68000 allows.
-- `src/scroller.s` (6.2K, to 252 bytes below the sprite data at `SPRBUF`; 148 in the raster build) is the display in play, and the
-  code only play needs (the sprite bullets, `LaserMap`, `ForceMap`, `FastBullets`): loaded with each level.
+- `src/scroller.s` (6.3K, to 304 bytes below the sprite data at `SPRBUF`; 200 in the raster build) is the display in play, and the
+  code only play needs (the sprite bullets, `LaserMap`, `ForceMap`, `FastBullets`, `FastForceOrShip`): loaded with each level.
 - `src/menu.s` (about 2K) is the title menu, only needed on the title. The engine's
   `LoadShared` (now `LoadTitle` in `resident.s`) loads it with the title file every time the
   title starts, to `MENU_ORG` (`$7F600`), at the top of memory (`MENU_LIMIT`).
@@ -480,9 +493,9 @@ reaches them through jump tables at `RES_ORG` and `MENU_ORG` (`MJ_*` in `files.i
 
 Two more, within the engine itself: `HitByShots` and `HitByLasers` jump to `FastHitByShots`
 and `FastHitByLasers`, in the engine's spare bytes before `$5DE4` (*Cheaper collisions*, above).
-And `UpdateEnemyBullets` jumps straight to the scroller's `DJ_BULLETS` (`FastBullets`, which
-runs the original if `DispMode` is clear): the scroller is loaded with each level, before any
-game frame.
+And `UpdateEnemyBullets` and `HitByForceOrShip` jump straight to the scroller's `DJ_BULLETS`
+(`FastBullets`) and `DJ_FORCESHIP` (`FastForceOrShip`), which run the original if `DispMode`
+is clear: the scroller is loaded with each level, before any game frame.
 The scroller's hooks (the draw lists, the map scan, the bitplanes, the frame) go through
 `DJ_*` (`files.i`), the scroller's jump table, while `DispMode` is set.
 
@@ -534,9 +547,9 @@ comparisons run with them off). They aren't cheats: a game with them goes into t
 | `$49D48–` | `resident.s` (cheats), up to `$4A2E3` |
 | `$4A2E4–` | the level: part A, then part B (level 4 also copies its map just past its end, 4.4K) |
 | up to `$7C3FF` | **free**: one block (on stages 2-8 up to `$73933`) |
-| `$73734–$7C1FF` | in play on stages 2-8: the third shown buffer (`THIRD`, `ThreeBufs` in `scroller.s`) |
-| `$7C200–$7DBFF` | in play: the two draw lists, the in-between picture's list, the copper's detour and the scroller's variables (to `$7DBFF`; from `$7C400` the MFM buffer's place, used only while loading) |
-| `$7DC00–$7FFFF` | in play: the scroller (`scroller.s`, to `$7F44B`) and the sprite bullets' sprite data (`SPRBUF`, `$7F548`); loaded to `$79E00` with each level and copied up. On the title: the MFM buffer's end, the high scores' buffer (`$7F400`), the title menu (`$7F600`) |
+| `$73634–$7C0FF` | in play on stages 2-8: the third shown buffer (`THIRD`, `ThreeBufs` in `scroller.s`) |
+| `$7C100–$7DAFF` | in play: the two draw lists, the in-between picture's list, the copper's detour and the scroller's variables (from `$7C400` the MFM buffer's place, used only while loading) |
+| `$7DB00–$7FFFF` | in play: the scroller (`scroller.s`, to `$7F417`) and the sprite bullets' sprite data (`SPRBUF`, `$7F548`); loaded to `$79C00` with each level and copied up. On the title: the MFM buffer's end, the high scores' buffer (`$7F400`), the title menu (`$7F600`) |
 
 Free above each level in play, up to the draw lists on stage 1 and up to the third buffer on
 the others (`build.py` prints it):
@@ -544,11 +557,11 @@ the others (`build.py` prints it):
 | Stage | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 |
 |---|---|---|---|---|---|---|---|---|
 | from | `$78639` | `$7070A` | `$6ED70` | `$6E772` | `$66B1E` | `$63140` | `$6FC3B` | `$65E20` |
-| free | 14.9K | 12.0K | 18.4K | 19.9K | 51.0K | 65.5K | 14.7K | 54.3K |
+| free | 14.7K | 11.8K | 18.2K | 19.7K | 50.8K | 65.2K | 14.5K | 54.0K |
 
 On the title the top block holds the title music, the high-score save buffers, the byte
 loader's MFM buffer (`$7C400–$7F3FF`, while loading) and the title menu (`$7F600`). In play the
-scroller (loaded with each level) takes `$7DC00` and its draw lists the MFM buffer's place; they
+scroller (loaded with each level) takes `$7DB00` and its draw lists the MFM buffer's place; they
 are only needed in play, and the MFM buffer is used again when the next stage loads, so the
 scroller sets them all up again at each level's start (`DispEnter`). The rest is free.
 
@@ -587,9 +600,12 @@ the sprite bullets and the arcade-style options off, as they change the game or 
 
 `tools/logic_check.py` checks the faster logic against the original's: each level twice from the
 same files, one with the engine's original instructions put back where it jumps to a faster
-routine (`FastBullets`, `FastHitByLasers`), comparing all of the game's memory and the draw
-lists every frame; with the options off, then with the Bits stopping bullets and full weapons.
-CI runs 2500 frames of each level.
+routine (`FastBullets`, `FastHitByLasers`, `FastForceOrShip`), comparing all of the game's
+memory and the draw lists every frame; with the options off, then with the Bits stopping
+bullets and full weapons. CI runs 2500 frames of each level. As nothing touches the ship
+there, `HitByForceOrShip` is also run both ways on 20000 random boxes for the Force, the ship
+and an object (two machines: the emulator keeps code it has translated, so one can't have its
+bytes swapped).
 
 `tools/screen_compare.py` runs a level with the scroller and with the original's drawing code
 side by side and compares the picture shown, through the copper list (CI: stage 1 for 1000

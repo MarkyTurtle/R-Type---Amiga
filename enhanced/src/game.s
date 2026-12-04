@@ -2068,7 +2068,9 @@ ObjDamage:
 ; 3 speed-up, 4 missiles, 5 a Bit (upper first, then lower).  Anything else
 ; kills the ship.
 HitByForceOrShip:
-                movem.w (ForcePos).l,d0-d1
+                jmp     (DJ_FORCESHIP).l            ; (enhanced: movem.w ForcePos,d0-d1; in
+                nop                                 ;  play FastForceOrShip, scroller.s: the
+                                                    ;  same tests, the boxes worked out once)
                 sub.w   #$5F,d0
                 sub.w   #$C,d1
                 add.w   (ForceHitbox).l,d0
@@ -2086,6 +2088,9 @@ HitByForceOrShip:
                 move.w  (ShipHitboxH).l,d6
                 bsr.w   BoxTest
                 beq.w   .0177e
+ForceShipHit    equ     *                           ; (enhanced: FastForceOrShip goes on here
+                ifeq    ForceShipHit                ;  when the ship touches the object; the
+                endc                                ;  ifeq only so that game_syms.i has it)
                 btst.b  #$3,$23(a0)
                 beq.w   .0179c
                 move.l  #$400,d0

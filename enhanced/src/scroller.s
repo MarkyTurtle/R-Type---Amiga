@@ -92,6 +92,7 @@ raster          macro
                 jmp     (ForceMap).l            ; DJ_SPRITES (ForceMap goes on to SprBuild)
                 jmp     (LaserMap).l            ; DJ_LASER
                 jmp     (FastBullets).l         ; DJ_BULLETS (UpdateEnemyBullets)
+                jmp     (FastForceOrShip).l     ; DJ_FORCESHIP (HitByForceOrShip)
 
 PR_BYTES        equ     42              ; a plane's line: 20 words fetched, 1 hidden
 PF_LINE         equ     4*PR_BYTES      ; a line, 168
@@ -196,7 +197,18 @@ FB_SCX          equ     22                      ; the scroll
 FB_SCY          equ     24
 FB_BITS         equ     26                      ; the Bits that stop bullets (byte: bit 0
 FB_SIZE         equ     28                      ;  the upper, bit 1 the lower)
-VARS_END        equ     FB_VARS+FB_SIZE
+FC_VARS         equ     FB_VARS+FB_SIZE         ; FastForceOrShip's boxes (words):
+FC_FX           equ     FC_VARS                 ;  the Force's x, y (as HitByForceOrShip
+FC_FY           equ     FC_VARS+2               ;  has them for BoxTest), width, height;
+FC_FW           equ     FC_VARS+4               ;  the ship's x, y, height
+FC_FH           equ     FC_VARS+6
+FC_SX           equ     FC_VARS+8
+FC_SY           equ     FC_VARS+10
+FC_SH           equ     FC_VARS+12
+FC_VBL          equ     FC_VARS+14              ; VblCountLo and CoperCount when they were
+FC_COP          equ     FC_VARS+16              ;  worked out (the interrupts move the
+FC_OK           equ     FC_VARS+18              ;  ship and the Force); FC_OK (byte) cleared
+VARS_END        equ     FC_VARS+20              ;  each game frame (DispDrawMap)
 
 HIDDEN_TILES    equ     2               ; the hidden column's tiles drawn a game frame (13 in 7)
 
@@ -306,7 +318,7 @@ DispEnter:
                 move.b  (Level).w,d0
                 cmp.w   #8,d0
                 bcc.b   .two
-                lea.l   (ThreeBufs).l,a0
+                lea.l   ThreeBufs(pc),a0
                 tst.b   (a0,d0.w)
                 beq.b   .two
                 moveq   #3,d2
@@ -372,9 +384,9 @@ DispLeave:
                 move.w  #$0180,-2(a0)
                 move.w  #0,(CUSTOM+$180).l
                 endc
-                bsr.w   FindWaitEC
+                bsr.b   FindWaitEC
                 move.l  #$EC01FFFE,(a0)
-                bsr.w   FindModulos
+                bsr.b   FindModulos
                 move.w  #$A8,(a0)
                 move.w  #$A8,(a1)
                 move.l  #SCREEN_A,d0            ; as SetBitplanes left it
@@ -439,8 +451,8 @@ DispFrame:
                 beq.b   .r
                 movem.l d0/a0,-(a7)
                 move.w  ShowIdx(pc),d0
-                bsr.w   NextIdx
-                bsr.w   BufAt
+                bsr.b   NextIdx
+                bsr.b   BufAt
                 move.w  CoperCount(pc),d0
                 sub.w   CoperAtFlip(pc),d0
                 cmp.w   B_STEP(a0),d0
@@ -493,7 +505,7 @@ DueBase:        move.w  CoperAtFlip(pc),d0
 
 ; Queue: the picture just drawn (into DrawIdx) to be shown, d1.w = its step;
 ; the next buffer to draw into.  Uses d0-d2, a0.
-Queue:          bsr.w   DueBase
+Queue:          bsr.b   DueBase
                 add.w   d1,d0                   ; due: the last one's + its step,
                 move.w  CoperCount(pc),d2       ;  or the next frame if that's later
                 addq.w  #1,d2
@@ -502,9 +514,9 @@ Queue:          bsr.w   DueBase
                 move.w  d2,d0
 .due:           move.w  d0,(LastShowAt).l
                 move.w  DrawIdx(pc),d0
-                bsr.w   BufAt
+                bsr.b   BufAt
                 move.w  d1,B_STEP(a0)
-                bsr.w   NextIdx
+                bsr.b   NextIdx
                 move.w  d0,(DrawIdx).l
                 addq.w  #1,(Queued).l
                 st.b    (FrameReady).w
@@ -549,7 +561,7 @@ SprInit:        movem.l d0-d3/a0-a2,-(a7)
                 clr.b   (SB_USE).l
                 tst.b   (SpriteBullets).l
                 beq.w   .r
-                lea.l   (SprLay).l,a2           ; SPR4-7: the slots before and after
+                lea.l   SprLay(pc),a2           ; SPR4-7: the slots before and after
                 moveq   #3,d3
 .s:             movea.l (a2)+,a0                ; before
                 movea.l (a2)+,a1                ; after
@@ -601,10 +613,10 @@ SprLay:         dc.l    SB_R4,SB_E4+$A4
 ; SprSlots: a0 = SB_K slots: the bullet's lines (d0 = 0: even sprite, planes
 ; 0/1; else odd, 2/3), the control words 0.  a0 on past them.
 SprSlots:       movem.l d1/a1,-(a7)
-                lea.l   (BulletSprA).l,a1
+                lea.l   BulletSprA(pc),a1
                 tst.w   d0
                 beq.b   .a
-                lea.l   (BulletSprB).l,a1
+                lea.l   BulletSprB(pc),a1
 .a:             moveq   #SB_K-1,d1
 .l:             clr.l   (a0)+
                 move.l  (a1),(a0)+
@@ -628,14 +640,14 @@ SprRestore:     movem.l d0-d1/a0-a1,-(a7)
                 move.l  #$490A2,(SprE4).l
                 move.l  #$491F2,(SprE6).l
                 move.w  #$A8,(SprStride).l
-                lea.l   (SprChains).l,a1
+                lea.l   SprChains(pc),a1
                 moveq   #4,d0
 .c:             move.l  (a1)+,d1
                 movea.l d1,a0                   ; (its data: the lists were there - empty
                 clr.l   (a0)                    ;  until SpriteHook's next; the end after)
                 movea.l 12(a1),a0
                 clr.l   (a0)
-                bsr.w   SprSetCop
+                bsr.b   SprSetCop
                 addq.w  #1,d0
                 cmp.w   #8,d0
                 bcs.b   .c
@@ -643,7 +655,7 @@ SprRestore:     movem.l d0-d1/a0-a1,-(a7)
                 lea.l   SB_FORCE(pc),a1
 .f:             move.l  (a1)+,d1
                 beq.b   .n
-                bsr.w   SprSetCop
+                bsr.b   SprSetCop
 .n:             addq.w  #1,d0
                 cmp.w   #4,d0
                 bcs.b   .f
@@ -674,7 +686,7 @@ SprSetCop:      cmp.w   #4,d0
 SprPicStart:    tst.b   (SB_ON).l               ; (the lists are in the engine's data)
                 beq.b   .o
                 movem.l d2/a2,-(a7)
-                bsr.w   SprPicList
+                bsr.b   SprPicList
                 move.l  a2,(SB_CUR).l
                 clr.l   (a2)                    ; (its pairs: none)
                 clr.l   SB_PAIRSIZE(a2)
@@ -920,7 +932,7 @@ SprBuild:       tst.b   (SB_ON).l
                 lea.l   (SB_E4+$70).l,a0
                 bsr.w   SprSetV
 .lb:            bsr.w   SprForce
-                lea.l   (SprPairs).l,a4
+                lea.l   SprPairs(pc),a4
                 moveq   #0,d7                   ; d7 = the pair
 .pair:          movea.l (a4)+,a0                ; a0 = its even sprite's first slot
                 moveq   #0,d1
@@ -1050,7 +1062,7 @@ SprPairs:       dc.l    SB_RF
 ; data here, the slots after it the end; the Force's frames where they are.
 SprIdle:        movem.l d0-d1/a0-a1,-(a7)
                 clr.b   (SB_OURS).l
-                lea.l   (SprIdles).l,a1
+                lea.l   SprIdles(pc),a1
                 moveq   #4,d0
 .c:             move.l  (a1)+,d1                ; its data
                 bsr.w   SprSetCop
@@ -1108,9 +1120,9 @@ SprForce:       lea.l   (CopForceSprites).w,a1
                 beq.b   .same
                 clr.w   (SB_FSIZE).l
                 cmp.l   #8+22*4,d2              ; (not a frame we have the space for:
-                bhi.w   .r                      ;  not copied, the engine's shown)
+                bhi.b   .r                      ;  not copied, the engine's shown)
                 cmp.l   #8+4,d2
-                bcs.w   .r
+                bcs.b   .r
                 move.w  d2,(SB_FSIZE).l
                 st.b    (SB_FCOPY).l
                 lea.l   (SB_RF+SB_SLOTS-4).l,a0 ; the slots after: past its lines
@@ -1330,6 +1342,93 @@ FastBullets:
 .r:             movea.l (a7)+,a5
                 rts
 
+; FastForceOrShip: HitByForceOrShip (jumped to, DJ_FORCESHIP), for each
+; object from ObjCollisions: d3, d4 its box's centre, a3, a4 its extents.
+; The original works out the Force's box and the ship's for every object
+; (two BoxTest calls); here they are worked out once (FC_*), and again when
+; an interrupt has run since (the VBL moves the ship, the copper interrupt
+; the Force: VblCountLo, CoperCount) or a new game frame started (FC_OK),
+; and BoxTest's tests are inline, the same.  The Force touching: 1 damage
+; (ObjDamage, called as from HitByForceOrShip: it may drop out of the whole
+; collision check).  The ship touching: on in HitByForceOrShip itself
+; (ForceShipHit, d0 = 1 as BoxTest left it); not: d0 = 0, Z set.
+; Outside play (DispMode clear) the original.
+FastForceOrShip:
+                tst.b   (DispMode).l
+                bne.b   .go
+                movem.w (ForcePos).w,d0-d1      ; (the instruction the jmp replaced)
+                jmp     (HitByForceOrShip+8).w
+.go:            bsr.b   .boxes
+                move.w  FC_FX(pc),d0            ; the Force: BoxTest's dx, from -width
+                sub.w   d3,d0                   ;  (left of the object) to a3
+                bpl.b   .fr
+                neg.w   d0
+                cmp.w   FC_FW(pc),d0
+                bhi.b   .ship
+                bra.b   .fy
+.fr:            cmp.w   a3,d0
+                bhi.b   .ship
+.fy:            move.w  FC_FY(pc),d1            ; dy, from -height to a4
+                sub.w   d4,d1
+                bpl.b   .fb
+                neg.w   d1
+                cmp.w   FC_FH(pc),d1
+                bhi.b   .ship
+                bra.b   .fhit
+.fb:            cmp.w   a4,d1
+                bhi.b   .ship
+.fhit:          moveq   #1,d0
+                jsr     (ObjDamage).w
+                bsr.b   .boxes                  ; (an interrupt meanwhile?)
+.ship:          move.w  FC_SX(pc),d0            ; the ship: dx from -16 to a3
+                sub.w   d3,d0
+                bpl.b   .sr
+                neg.w   d0
+                cmp.w   #16,d0
+                bhi.b   .no
+                bra.b   .sy
+.sr:            cmp.w   a3,d0
+                bhi.b   .no
+.sy:            move.w  FC_SY(pc),d1            ; dy from -height to a4
+                sub.w   d4,d1
+                bpl.b   .sb
+                neg.w   d1
+                cmp.w   FC_SH(pc),d1
+                bhi.b   .no
+                bra.b   .shit
+.sb:            cmp.w   a4,d1
+                bhi.b   .no
+.shit:          moveq   #1,d0
+                jmp     (ForceShipHit).w
+.no:            moveq   #0,d0
+                rts
+; .boxes: FC_* up to date.  Uses d0, d1, d5, d6.
+.boxes:         move.b  FC_OK(pc),d0
+                beq.b   .new
+                move.w  (VblCountLo).w,d0
+                cmp.w   FC_VBL(pc),d0
+                bne.b   .new
+                move.w  CoperCount(pc),d0
+                cmp.w   FC_COP(pc),d0
+                bne.b   .new
+                rts
+.new:           move.w  (VblCountLo).w,(FC_VBL).l
+                move.w  CoperCount(pc),(FC_COP).l
+                st.b    (FC_OK).l
+                movem.w (ForcePos).w,d0-d1      ; as HitByForceOrShip
+                sub.w   #$5F,d0
+                sub.w   #$C,d1
+                add.w   (ForceHitbox).w,d0
+                add.w   (ForceHitboxY).w,d1
+                movem.w (ForceHitboxSize).w,d5-d6
+                movem.w d0-d1/d5-d6,(FC_FX).l
+                movem.w (ShipPos).w,d0-d1
+                addq.w  #$5,d0
+                add.w   (ShipHitboxY).w,d1
+                move.w  (ShipHitboxH).w,d6
+                movem.w d0-d1/d6,(FC_SX).l
+                rts
+
 ; LaserMap: resident.s's LaserMapHook in play (DJ_LASER), in place of
 ; UpdateAntiAirLaser's add.w #$E,d1 and move.w d6,d0 before it tests its
 ; front end's middle (line 14 of its 30) against the map.  The original
@@ -1527,6 +1626,7 @@ DispSetBitplanes:
 ;==============================================================================
 DispDrawMap:
                 raster  RASTER_SCAN
+                clr.b   (FC_OK).l               ; (FastForceOrShip: its boxes again)
                 moveq   #0,d0
                 move.w  (ScrollX).w,d0
                 move.w  d0,d1
@@ -1687,7 +1787,7 @@ Cell:           move.w  (a0)+,d1
                 cmp.w   -2(a4),d1
                 beq.b   .next
 .draw:          move.w  d1,-2(a4)
-                bsr.w   DrawTile
+                bsr.b   DrawTile
 .next:          addq.l  #2,a1
                 rts
 
@@ -1997,7 +2097,7 @@ DispFrameDone:
                 bsr.w   WaitFree
 .now:           moveq   #0,d7
                 raster  RASTER_NOW
-                bsr.w   Render                  ; this game frame's
+                bsr.b   Render                  ; this game frame's
                 raster  RASTER_WAIT
                 move.w  NowStep(pc),d1
                 bsr.w   Queue
@@ -2226,7 +2326,7 @@ RenderMid:      bsr.w   Bring
 .nowrap:        movea.w #PF_LINES,a1
                 suba.w  d3,a1                   ; lines to the buffer's bottom
                 cmpa.w  d1,a1
-                blt.w   .two
+                blt.b   .two
                 mulu.w  #PF_LINE,d3             ; one blit
                 ext.l   d0
                 add.l   d0,d3                   ; d3 = the offset in the buffer
@@ -2283,7 +2383,7 @@ RenderMid:      bsr.w   Bring
                 moveq   #0,d3
                 bsr.w   BlitPart
                 movem.l (a7)+,d6/a0/a4
-                bra.w   .skip
+                bra.b   .skip
 
 ; Bring: the buffer being drawn (a5, from DrawBuffer) set to this game frame's
 ; scroll and given what its list asks for from the pristine buffer.  Keeps
