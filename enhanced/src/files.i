@@ -62,9 +62,9 @@ MJ_SPRITES      equ     RES_ORG+108     ; CopperInt's end (jmp): the enemy bulle
 MJ_SHIELD       equ     RES_ORG+114     ; UpdateEnemyBullets (jsr): the Force's BoxTest, then
                                         ;  the Bits' (BitsShield); pops d3-d4/a3
 MJ_SHIPMAP      equ     RES_ORG+120     ; ShipHitsMap (jsr): its GetMapCell - the nose, or
-                                        ;  two points (ShipBox)
+                                        ;  two points (Balanced)
 MJ_LASERMAP     equ     RES_ORG+126     ; UpdateAntiAirLaser (jsr): its top and bottom against
-                                        ;  the map too (LaserFull); then d1 + 14, d0 = d6
+                                        ;  the map too (Balanced); then d1 + 14, d0 = d6
 DISP_ORG        equ     $7DE00          ; the scroller (scroller.s), in play only: past the
 DISP_LIMIT      equ     $80000          ;  draw lists, in the MFM buffer's, the high scores'
                                         ;  and the title menu's places (all free in play)

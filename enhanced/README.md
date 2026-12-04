@@ -402,8 +402,7 @@ the typing at once.
 | `stage skip key n` | off / on | N in play ends the stage, as killing the boss does (not on stage 8) |
 | `sprite bullets` | on / off | the enemy bullets as hardware sprites (not a cheat) |
 | `bits stop bullets` | on / off | the Bits stop the enemy bullets, as in the arcade (the Amiga original's let them through); not a cheat |
-| `balanced ship box` | on / off | the ship hits the scenery at two points on its nose, 4 lines in either way (the original's one point: 6 lines into a floor, 5 into a ceiling); not a cheat |
-| `red laser full size` | on / off | the red laser's front end hits the map at its top and bottom too (lines 4 and 25 of its 30), not just its middle: it clears a stage 4 trail row above or below and hits ceiling and floor turrets (tiles) it crosses, and when just fired the cells between the ship and its front end; only the middle still ends it on a wall; not a cheat |
+| `balanced collisions` | on / off | the ship hits the scenery at two points on its nose, 4 lines in either way (the original's one point: 6 lines into a floor, 5 into a ceiling); the red laser's front end hits the map at its top and bottom too (lines 4 and 25 of its 30), and when just fired the cells between the ship and its front end; the Force at its box's four corners too (the original: one point and the cell next in its way - docked, the one below). The extra points only hit or clear cells: the laser and the Force stop and move as before. Not a cheat |
 | `sound effect` | 00–13 | fire plays it |
 | `exit` | | back to the title (fire) |
 

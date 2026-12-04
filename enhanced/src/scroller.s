@@ -67,7 +67,7 @@ raster          macro
                 jmp     (DispFrameDone).l
                 jmp     (DispRecObj).l
                 jmp     (DispDrain).l
-                jmp     (SprBuild).l
+                jmp     (ForceMap).l
                 jmp     (LaserMap).l
 
 PR_BYTES        equ     42              ; a plane's line: 20 words fetched, 1 hidden
@@ -191,12 +191,14 @@ SB_SLOTS        equ     SB_K*SB_SLOT
 SB_STRIDE       equ     2*SB_SLOTS+$A4+4        ; SPR4's to SPR5's (SPR6's to SPR7's)
 SB_FREG         equ     2*SB_SLOTS+4+22*4+4     ; a Force sprite's (its frames: 22 lines
                                                 ;  at most)
-SPRBUF          equ     $80000-(4*SB_STRIDE+4*SB_FREG)
+SPRBUF          equ     $80000-(3*SB_STRIDE+SB_R7USE+4*SB_FREG)
 SB_R4           equ     SPRBUF                  ; SPR4, SPR5 at SB_STRIDE
 SB_E4           equ     SB_R4+SB_SLOTS          ; (SprE4)
 SB_R6           equ     SB_R4+2*SB_STRIDE       ; SPR6, SPR7
 SB_E6           equ     SB_R6+SB_SLOTS          ; (SprE6)
-SB_RF           equ     SB_R6+2*SB_STRIDE       ; SPR0-3, SB_FREG apart
+SB_R7USE        equ     2*SB_SLOTS+$3C+4        ; (SPR6's and SPR7's: the rest is spare)
+SB_RF           equ     SB_R6+SB_STRIDE+SB_R7USE ; SPR0-3, SB_FREG apart (from the end
+                                                ;  of SPR7's)
 SB_REND         equ     SB_RF+4*SB_FREG
 SB_PAIRMAX      equ     2*SB_K                  ; bullets in a pair, at most
 SB_PAIRSIZE     equ     4+SB_PAIRMAX*4          ; a pair's: count, of them before the
@@ -714,19 +716,10 @@ SprSetV:        movem.l d1-d3,-(a7)
 ; pairs' tops (SB_TOP).
 SprMakeMap:     movem.l d0/d3-d5/a0-a2,-(a7)
                 st.b    (SB_MAPOK).l
-                lea.l   (SB_MAP+4*34).l,a1      ; (4 pairs x 34 bytes)
-                moveq   #0,d0
-                moveq   #0,d3
-                moveq   #0,d4
-                moveq   #0,d5
-                movea.l d0,a0
-                movea.l d0,a2
-                movem.l d0/d3-d5/a0/a2,-(a1)    ; (6 longs at a time)
-                movem.l d0/d3-d5/a0/a2,-(a1)
-                movem.l d0/d3-d5/a0/a2,-(a1)
-                movem.l d0/d3-d5/a0/a2,-(a1)
-                movem.l d0/d3-d5/a0/a2,-(a1)
-                movem.l d0/d3/d4/d5,-(a1)       ; (34)
+                lea.l   (SB_MAP).l,a1
+                moveq   #34-1,d0                ; (4 pairs x 34 bytes)
+.c:             clr.l   (a1)+
+                dbra    d0,.c
                 lea.l   (SB_MAP).l,a2
                 moveq   #0,d0
 .p:             bsr.w   SprSpan
@@ -1128,12 +1121,12 @@ SprForce:       lea.l   (CopForceSprites).l,a1
 ; front end's middle (line 14 of its 30) against the map.  The original
 ; tests only that point, so the helix passes over the cells its top and
 ; bottom cross: a ceiling turret above the ship's reach, a stage 4 trail
-; row above or below.  With LaserFull its front end's lines 4 and 25 too:
+; row above or below.  With Balanced its front end's lines 4 and 25 too:
 ; a solid cell there is marked hit, a destructible one cleared - but the
 ; laser goes on (only the middle ends it on a wall, as before).  Just fired,
 ; also the three columns behind its front end, top, middle and bottom: the
 ; cells right in front of the ship, which its front end starts past.
-LaserMap:       move.b  (LaserFull).l,d0
+LaserMap:       move.b  (Balanced).l,d0
                 beq.b   .o
                 move.w  d1,d3                   ; d3 = its y
                 moveq   #0,d2                   ; d2 = x back from its front end
@@ -1169,13 +1162,54 @@ LaserMap:       move.b  (LaserFull).l,d0
                 add.w   d2,d0
                 move.w  d3,d1
                 add.w   d4,d1
-                jsr     (GetMapCell).w
+; Touch: the map cell at d0, d1 (game coordinates): solid, marked hit (as
+; the shots and the Force do: a blaster turret takes it), and destructible,
+; cleared.  Uses d0, d1, a4.
+Touch:          jsr     (GetMapCell).w
                 beq.b   .r
                 bset.b  #5,(a4)                 ; hit
                 btst.b  #4,(a4)
                 beq.b   .r
                 clr.w   (a4)                    ; destructible: gone
 .r:             rts
+
+; ForceMap: each frame in play (DJ_SPRITES, the copper interrupt, after
+; UpdateForce), with Balanced: the Force's box's four corners (ForceHitbox,
+; 2 pixels in) touch the map too.  The original's Force touches the cell
+; at one point of it and the next in its way (docked: that cell and the one
+; below): it went further into the cells under its point than above, and
+; left cells its edges crossed.  These only hit or clear: its moving and
+; halting on walls stay the original's.  Then SprBuild.
+ForceMap:       tst.b   (Balanced).l
+                beq.b   .o
+                tst.b   (ForceActive).w
+                beq.b   .o
+                tst.b   (ShipAlive).w
+                beq.b   .o
+                movem.w (ForcePos).w,d2-d3      ; (as UpdateForce: on the screen)
+                cmp.w   #$1C6,d2
+                bhi.b   .o
+                cmp.w   #$66,d2
+                bls.b   .o
+                movem.w (ForceHitbox).w,d4-d7   ; its box: x, y, width, height
+                add.w   d4,d2
+                add.w   d5,d3
+                sub.w   #$5F-2,d2               ; (the sprite's x, y to the game's)
+                sub.w   #$C-2,d3
+                subq.w  #4,d6
+                subq.w  #4,d7
+                moveq   #3,d4
+.k:             move.w  d2,d0
+                btst    #0,d4
+                beq.b   .x
+                add.w   d6,d0
+.x:             move.w  d3,d1
+                btst    #1,d4
+                beq.b   .y
+                add.w   d7,d1
+.y:             bsr.b   Touch
+                dbra    d4,.k
+.o:             bra.w   SprBuild
 
 ; An enemy bullet's rows 4-9 as sprite data: planes 0/1 (the even sprite),
 ; planes 2/3 (the odd, attached); colours 25 orange, 26 red, 27 yellow.

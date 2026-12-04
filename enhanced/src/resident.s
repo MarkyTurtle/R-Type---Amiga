@@ -360,9 +360,9 @@ BulletShield:   jsr     (BoxTest).w
 ; GetMapCell: d0, d1 the ship's x + 18, y.  The original tests one point,
 ; the nose's line 6 of the ship's 14 (its pixels are on lines 1-12): it can
 ; go 6 lines into a floor, 5 into a ceiling, its wide underside making the
-; floor look worse.  With ShipBox, two points on the nose, lines 5 and 8:
+; floor look worse.  With Balanced, two points on the nose, lines 5 and 8:
 ; 4 lines either way.  Z clear: in a solid cell.
-ShipMapHook:    tst.b   (ShipBox).l
+ShipMapHook:    tst.b   (Balanced).l
                 bne.b   .two
                 addq.w  #6,d1
                 jmp     (GetMapCell).w
@@ -377,7 +377,7 @@ ShipMapHook:    tst.b   (ShipBox).l
 
 ; LaserMapHook: UpdateAntiAirLaser (jsr), in place of its add.w #$E,d1 and
 ; move.w d6,d0: in play the scroller's LaserMap (its top and bottom against
-; the map too, LaserFull), else those two.
+; the map too, Balanced), else those two.
 LaserMapHook:   tst.b   (DispMode).l
                 beq.b   .o
                 jmp     (DJ_LASER).l
@@ -390,8 +390,9 @@ LaserMapHook:   tst.b   (DispMode).l
 ; bullets, as in the arcade (on unless it is turned off).
 SpriteBullets:  dc.b    $FF
 BitsShield:     dc.b    $FF
-ShipBox:        dc.b    $FF                     ; ShipMapHook's two points (the options page)
-LaserFull:      dc.b    $FF                     ; LaserMapHook (the options page)
+Balanced:       dc.b    $FF                     ; balanced collisions (the options page):
+                                                ;  ShipMapHook's two points, the scroller's
+                                                ;  LaserMap and ForceMap
                 even
 
 ; LoopWaitHook: MainLoop, in place of its tst.b FrameReady (Z set: go on).
