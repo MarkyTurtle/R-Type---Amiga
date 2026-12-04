@@ -615,6 +615,8 @@ helix's fix was found this way).
   no black frame at the buffers' reset); the cheaper collisions; the Bits stopping bullets; the
   balanced collisions (the ship, the red laser on stage 4's trails and stage 1's ceiling
   turrets, the Force).
+- Dec 2026: the cheaper enemy bullets and object draws (`FastBullets`, the scroller 512 bytes
+  lower), both the normal and the raster disk, run through with no problems.
 
 - Boots from DF0 on Kickstart 1.3; all 8 stages load (using the stage skip); the high scores
   save and load back.
