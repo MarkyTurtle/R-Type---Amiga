@@ -227,8 +227,8 @@ layout (the hook in `ClearPlayfield` switches between the two).
   A PAL frame is 142K cycles; the game draws a frame in two of them (25 Hz). No frame now needs
   more than two (stage 7 had 56, stage 4 6, stage 3 1).
 
-Memory in play: the buffers end at `$4721E`, then the shadow and the two lists (2.1K); `$47A40`–
-`$48BB9` (4.4K) is free. The top block is free up to `$7C100`, where the scroller's draw lists and variables
+Memory in play: the buffers end at `$4721E`, then the shadow and the three lists (2.8K) and
+`TrimBob`'s table (2K); `$48540`–`$48BB9` (1.6K) is free. The top block is free up to `$7C100`, where the scroller's draw lists and variables
 start (`$7C100`–`$7DAFF`, mostly in the byte loader's MFM buffer, which is only used while loading);
 `build.py` prints it per stage (below, *Memory during play*).
 
@@ -325,6 +325,16 @@ display now gets a new picture every frame, as in NZS:
   `ForceShipHit` in the engine). Stage 3: 11 -> 9 game frames without an in-between picture,
   97.8% of PAL frames with a new picture. `logic_check.py` checks it against the original on
   20000 random boxes too (in the level runs nothing touches the ship, which stands still).
+- **Blank rows left out of the blits** (Dec 2026). The objects are drawn as one cookie-cut blit
+  each (the mask, the graphics and the background, interleaved: all four planes at once), so
+  the blitter does all it can for a BOB; but the objects' frames have blank rows at the top
+  and bottom (stage 3's most drawn, 23 rows, has 10), which the blit covers for nothing. The
+  render's `TrimBob` leaves them out, and so the rectangle `Bring` puts back shrinks too: each
+  frame's mask looked at once and kept in `TRIM_TAB` (128 entries at `$47D40`, free in play,
+  emptied for each level; a blit of the shift word only, as some objects make, left as it is). The blits 9-20% less over stages 1, 3, 5 and 7, twice a game frame
+  (no blank columns: the frames are as narrow as they can be). The same pictures
+  (`screen_compare.py`). Stage 3: 9 -> 3 game frames without an in-between picture, 98.4% of
+  PAL frames with a new picture.
 - Room for these: the draw lists and the scroller moved 768 bytes down (`DRAW_LISTS` `$7C100`,
   `DISP_ORG` `$7DB00`); the scroller reaches its own variables PC-relative and the engine's
   with short addresses, and its branches are short where they can be. The map scan (about 9K
@@ -378,7 +388,7 @@ The copper's COLOR00 write is turned off meanwhile, so a colour carries on past 
 frame. CI attaches it as **R-Type-enhanced-raster-adf**.
 
 Measured (`tools/timing.py --fixed`, Dec 2026): a new picture in 98-100% of the PAL frames over
-each stage (stage 3 97.8%, the others 100%); in the busiest stretches, before the cheaper enemy
+each stage (stage 3 98.4%, the others 100%); in the busiest stretches, before the cheaper enemy
 bullets, stage 1's boss 88.2%, stage 3's early stretch 89.4% and stage 5's 97.0% (the
 stage-clear screens, which count the bonus at their own pace, left out).
 The game stays at 25 game frames a second, slowing only where the original does (stage 3).
@@ -462,7 +472,7 @@ the hooks are files of their own, split so that the top of memory is free during
   Stage 2 loads it once to `RES_ORG` (`$49D48`), the gap between the object table and the level
   file at `$4A2E4` (`RES_LIMIT`), which nothing else uses. Engine symbols below `$8000` are
   reached with short addresses, its own variables PC-relative where the 68000 allows.
-- `src/scroller.s` (6.3K, to 304 bytes below the sprite data at `SPRBUF`; 200 in the raster build) is the display in play, and the
+- `src/scroller.s` (6.4K, to 108 bytes below the sprite data at `SPRBUF`; 4 in the raster build) is the display in play, and the
   code only play needs (the sprite bullets, `LaserMap`, `ForceMap`, `FastBullets`, `FastForceOrShip`): loaded with each level.
 - `src/menu.s` (about 2K) is the title menu, only needed on the title. The engine's
   `LoadShared` (now `LoadTitle` in `resident.s`) loads it with the title file every time the
@@ -540,7 +550,7 @@ comparisons run with them off). They aren't cheats: a game with them goes into t
 | `$000A4–$05DE3` | the engine (code, variables, stack, disk code, file table; `FastHitByShots`/`FastHitByLasers` in its padding at `$5CD8`) |
 | `$05DE4–$05FFF` | the collision lists (`FastHitByShots`, `FastHitByLasers`: the shots and laser segments in use, made once a game frame); the rest free |
 | `$06000–$2D1B9` | the `$6000` graphics block (its last 950 bytes lie under screen A) |
-| `$2D1BA–$48BB9` | the original's screens A and B; in play the scroller's three buffers (`$2D1BA–$4721D`), `SHADOW` and the two rectangle lists (to `$47A3F`), the rest unused |
+| `$2D1BA–$48BB9` | the original's screens A and B; in play the scroller's three buffers (`$2D1BA–$4721D`), `SHADOW`, the three rectangle lists (to `$47D3F`) and `TrimBob`'s table (`TRIM_TAB`, to `$4853F`), the rest unused |
 | `$48BBA–$490A1` | line-offset tables |
 | `$490A2–$49359` | sprite buffers, Bit trail buffers (in play with the sprite bullets, their lists and line maps to `$492D9`) |
 | `$4935A–$49D47` | the object table: 41 objects (see `InitObjects`) |
@@ -549,7 +559,7 @@ comparisons run with them off). They aren't cheats: a game with them goes into t
 | up to `$7C3FF` | **free**: one block (on stages 2-8 up to `$73933`) |
 | `$73634–$7C0FF` | in play on stages 2-8: the third shown buffer (`THIRD`, `ThreeBufs` in `scroller.s`) |
 | `$7C100–$7DAFF` | in play: the two draw lists, the in-between picture's list, the copper's detour and the scroller's variables (from `$7C400` the MFM buffer's place, used only while loading) |
-| `$7DB00–$7FFFF` | in play: the scroller (`scroller.s`, to `$7F417`) and the sprite bullets' sprite data (`SPRBUF`, `$7F548`); loaded to `$79C00` with each level and copied up. On the title: the MFM buffer's end, the high scores' buffer (`$7F400`), the title menu (`$7F600`) |
+| `$7DB00–$7FFFF` | in play: the scroller (`scroller.s`, to `$7F4DB`) and the sprite bullets' sprite data (`SPRBUF`, `$7F548`); loaded to `$79C00` with each level and copied up. On the title: the MFM buffer's end, the high scores' buffer (`$7F400`), the title menu (`$7F600`) |
 
 Free above each level in play, up to the draw lists on stage 1 and up to the third buffer on
 the others (`build.py` prints it):
