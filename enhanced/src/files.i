@@ -63,6 +63,8 @@ MJ_SHIELD       equ     RES_ORG+114     ; UpdateEnemyBullets (jsr): the Force's 
                                         ;  the Bits' (BitsShield); pops d3-d4/a3
 MJ_SHIPMAP      equ     RES_ORG+120     ; ShipHitsMap (jsr): its GetMapCell - the nose, or
                                         ;  two points (ShipBox)
+MJ_LASERMAP     equ     RES_ORG+126     ; UpdateAntiAirLaser (jsr): its top and bottom against
+                                        ;  the map too (LaserFull); then d1 + 14, d0 = d6
 DISP_ORG        equ     $7DE00          ; the scroller (scroller.s), in play only: past the
 DISP_LIMIT      equ     $80000          ;  draw lists, in the MFM buffer's, the high scores'
                                         ;  and the title menu's places (all free in play)
@@ -79,6 +81,7 @@ DJ_FRAMEDONE    equ     DISP_ORG+36
 DJ_RECOBJ       equ     DISP_ORG+42     ; ObjAnimDraw in play: onto the draw list
 DJ_DRAIN        equ     DISP_ORG+48     ; until every picture drawn has been shown
 DJ_SPRITES      equ     DISP_ORG+54     ; each frame (CopperInt): the bullets into the sprites
+DJ_LASER        equ     DISP_ORG+60     ; LaserMapHook in play: the red laser's top and bottom
 DRAW_LISTS      equ     $7C400          ; in play: the draw lists (the MFM buffer's place,
                                         ;  used only while loading)
 

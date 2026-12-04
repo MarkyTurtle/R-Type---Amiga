@@ -41,6 +41,7 @@
                 jmp     (SpriteHook).l
                 jmp     (BulletShield).l
                 jmp     (ShipMapHook).l
+                jmp     (LaserMapHook).l
 
 RES_IN_FIRE     equ     4               ; (menu.s: IN_FIRE)
 
@@ -90,8 +91,8 @@ MenuPrintFire:
 AnyCheat:
                 move.l  d0,-(a7)
                 move.b  (CheatFlags).w,d0
-                or.b    (StartStage).l,d0
-                or.b    (Weapons).l,d0
+                or.b    StartStage(pc),d0
+                or.b    Weapons(pc),d0
                 movem.l (a7)+,d0                ; (keeps the flags)
                 rts
 
@@ -101,7 +102,7 @@ CheatNewGame:
                 movem.l d0,-(a7)
                 clr.b   (MenuInTitle).l
                 moveq   #0,d0
-                move.b  (StartStage).l,d0
+                move.b  StartStage(pc),d0
                 move.b  d0,(Level).w
                 mulu.w  #10,d0
                 add.l   #LevelTable,d0
@@ -140,7 +141,7 @@ CheatWeapons:
                 cmpi.l  #SpawnShipArmed,(a7)    ; not after a death or in the ending
                 bne.b   .r
                 move.l  d0,-(a7)
-                move.b  (Weapons).l,d0
+                move.b  Weapons(pc),d0
                 subq.b  #1,d0
                 move.b  d0,(LaserType).w        ; 0 blue, 1 red, 2 yellow
                 move.l  (a7)+,d0
@@ -237,7 +238,7 @@ PoolPopHook:
                 move.l  (a0),(FreeObjects).w
                 move.l  (a7)+,d0
                 rts
-.none:          lea.l   (PoolSpare).l,a0
+.none:          lea.l   PoolSpare(pc),a0
                 move.l  (a7)+,d0
                 rts
 
@@ -265,8 +266,8 @@ PoolSpare:      ds.b    $3E                     ; (an object: $3E bytes)
 ; The attached partner of each (SPR5, SPR7) is SprStride bytes further on.
 ;==============================================================================
 SpriteHook:
-                movea.l (SprE4).l,a3
-                move.w  (SprStride).l,d6
+                movea.l SprE4(pc),a3
+                move.w  SprStride(pc),d6
                 movea.l a3,a0                       ; upper Bit into SPR4/5 (13 longs)
                 movea.l (UpperBitFrame).w,a1
                 moveq   #$C,d3
@@ -275,7 +276,7 @@ SpriteHook:
                 movea.l (ShipSpriteFrame).w,a1
                 moveq   #$E,d3
                 bsr.w   .copy
-                movea.l (SprE6).l,a0                ; ship right half into SPR6/7
+                movea.l SprE6(pc),a0                ; ship right half into SPR6/7
                 bsr.w   .copy
                 lea.l   $70(a3),a0                  ; lower Bit, chained in SPR4/5
                 movea.l (LowerBitFrame).w,a1
@@ -296,7 +297,7 @@ SpriteHook:
 .s:             moveq   #14,d2
                 jsr     (SetSprite).w
                 add.w   #$10,d0                     ; right half 16 pixels on
-                movea.l (SprE6).l,a0
+                movea.l SprE6(pc),a0
                 jsr     (SetSprite).w
                 sub.w   #$6F,d0                     ; ship x in game coordinates
                 beq.b   .p
@@ -337,7 +338,7 @@ SprStride:      dc.w    $A8
 ; breaks up, as on the Force).  The movem after.
 BulletShield:   jsr     (BoxTest).w
                 bne.b   .pop                    ; the Force
-                tst.b   (BitsShield).l
+                move.b  BitsShield(pc),d0       ; (d0 free here)
                 beq.b   .pop
                 btst.b  #0,(BitsFlags).w
                 beq.b   .lo
@@ -374,12 +375,23 @@ ShipMapHook:    tst.b   (ShipBox).l
                 jmp     (GetMapCell).w
 .r:             rts
 
+; LaserMapHook: UpdateAntiAirLaser (jsr), in place of its add.w #$E,d1 and
+; move.w d6,d0: in play the scroller's LaserMap (its top and bottom against
+; the map too, LaserFull), else those two.
+LaserMapHook:   tst.b   (DispMode).l
+                beq.b   .o
+                jmp     (DJ_LASER).l
+.o:             add.w   #$E,d1
+                move.w  d6,d0
+                rts
+
 ; SpriteBullets: the enemy bullets as hardware sprites in play (the options
 ; page; on unless it is turned off).  BitsShield: the Bits stop the enemy
 ; bullets, as in the arcade (on unless it is turned off).
 SpriteBullets:  dc.b    $FF
 BitsShield:     dc.b    $FF
 ShipBox:        dc.b    $FF                     ; ShipMapHook's two points (the options page)
+LaserFull:      dc.b    $FF                     ; LaserMapHook (the options page)
                 even
 
 ; LoopWaitHook: MainLoop, in place of its tst.b FrameReady (Z set: go on).

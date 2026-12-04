@@ -68,6 +68,7 @@ raster          macro
                 jmp     (DispRecObj).l
                 jmp     (DispDrain).l
                 jmp     (SprBuild).l
+                jmp     (LaserMap).l
 
 PR_BYTES        equ     42              ; a plane's line: 20 words fetched, 1 hidden
 PF_LINE         equ     4*PR_BYTES      ; a line, 168
@@ -1120,6 +1121,36 @@ SprForce:       lea.l   (CopForceSprites).l,a1
                 lea.l   SB_FREG(a1),a1
                 dbra    d3,.w
                 rts
+
+; LaserMap: resident.s's LaserMapHook in play (DJ_LASER), in place of
+; UpdateAntiAirLaser's add.w #$E,d1 and move.w d6,d0 before it tests its
+; front end's middle (line 14 of its 30) against the map.  The original
+; tests only that point, so the helix passes over the cells its top and
+; bottom cross: a ceiling turret above the ship's reach, a stage 4 trail
+; row above or below.  With LaserFull its front end's lines 4 and 25 too:
+; a solid cell there is marked hit, a destructible one cleared - but the
+; laser goes on (only the middle ends it on a wall, as before).
+LaserMap:       move.b  (LaserFull).l,d0
+                beq.b   .o
+                move.w  d1,-(a7)
+                addq.w  #4,d1
+                bsr.b   .pt
+                move.w  (a7),d1
+                add.w   #25,d1
+                bsr.b   .pt
+                move.w  (a7)+,d1
+.o:             add.w   #$E,d1
+                move.w  d6,d0
+                rts
+.pt:            move.w  d6,d0
+                add.w   d7,d0
+                jsr     (GetMapCell).w
+                beq.b   .r
+                bset.b  #5,(a4)                 ; hit
+                btst.b  #4,(a4)
+                beq.b   .r
+                clr.w   (a4)                    ; destructible: gone
+.r:             rts
 
 ; An enemy bullet's rows 4-9 as sprite data: planes 0/1 (the even sprite),
 ; planes 2/3 (the odd, attached); colours 25 orange, 26 red, 27 yellow.

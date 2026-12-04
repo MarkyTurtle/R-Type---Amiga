@@ -403,6 +403,7 @@ the typing at once.
 | `sprite bullets` | on / off | the enemy bullets as hardware sprites (not a cheat) |
 | `bits stop bullets` | on / off | the Bits stop the enemy bullets, as in the arcade (the Amiga original's let them through); not a cheat |
 | `balanced ship box` | on / off | the ship hits the scenery at two points on its nose, 4 lines in either way (the original's one point: 6 lines into a floor, 5 into a ceiling); not a cheat |
+| `red laser full size` | on / off | the red laser's front end hits the map at its top and bottom too (lines 4 and 25 of its 30), not just its middle: it clears a stage 4 trail row above or below and hits ceiling and floor turrets (tiles) it crosses; only the middle still ends it on a wall; not a cheat |
 | `sound effect` | 00–13 | fire plays it |
 | `exit` | | back to the title (fire) |
 

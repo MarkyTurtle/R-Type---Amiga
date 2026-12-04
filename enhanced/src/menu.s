@@ -40,6 +40,9 @@
 ;                           the scenery at two points on its nose, 4 lines
 ;                           in either way (the original's one: 6 below, 5
 ;                           above); not a cheat
+;       red laser full size on / off        LaserFull (resident.s): the red
+;                           laser's top and bottom hit the map too (the
+;                           original: only its middle); not a cheat
 ;       sound effect        00-13           fire plays it
 ;       exit
 ; A game played with any of the cheats on doesn't go into the high-score table
@@ -80,12 +83,13 @@ OPT_X           equ     9               ; the options page: labels
 OPT_VALUE       equ     30              ; values (6 characters)
 OPT_ARROW       equ     37
 OPT_Y           equ     72              ; first item, then OPT_DY apart
-OPT_DY          equ     11
-OPT_ITEMS       equ     10              ; the last is EXIT
+OPT_DY          equ     10
+OPT_ITEMS       equ     11              ; the last is EXIT
 OPT_SPRITES     equ     5
 OPT_SHIELD      equ     6
 OPT_BOX         equ     7
-OPT_SOUND       equ     8
+OPT_LASER       equ     8
+OPT_SOUND       equ     9
 NSOUNDS         equ     14              ; PlaySound 0-13
 
 ;==============================================================================
@@ -426,7 +430,8 @@ OptionsFrame:
 .jumps:
                 dc.w    OptLives-.jumps,OptInvincible-.jumps,OptStage-.jumps
                 dc.w    OptWeapons-.jumps,OptSkip-.jumps,OptSprites-.jumps
-                dc.w    OptShield-.jumps,OptBox-.jumps,OptSound-.jumps,OptExit-.jumps
+                dc.w    OptShield-.jumps,OptBox-.jumps,OptLaser-.jumps
+                dc.w    OptSound-.jumps,OptExit-.jumps
 
 ; each: d5 = +1 / -1, d1 = the presses, d7 = the item (kept)
 OptLives:
@@ -446,6 +451,9 @@ OptShield:
                 rts
 OptBox:
                 not.b   (ShipBox).l
+                rts
+OptLaser:
+                not.b   (LaserFull).l
                 rts
 OptStage:
                 move.b  (StartStage).l,d0
@@ -560,7 +568,11 @@ OptValue:
                 bne.b   .5u
                 tst.b   (ShipBox).l
                 bra.w   .onoff
-.5u:            cmp.b   #OPT_SOUND,d7
+.5u:            cmp.b   #OPT_LASER,d7
+                bne.b   .5v
+                tst.b   (LaserFull).l
+                bra.w   .onoff
+.5v:            cmp.b   #OPT_SOUND,d7
                 bne.b   .6
                 lea.l   (TxtNumber).l,a0
                 moveq   #0,d0
@@ -607,7 +619,7 @@ TxtWeapons:     dc.b    "off   ",0
                 even                    ; (a long table after the strings: an odd
                                         ;  address is an address error on a 68000)
 OptLabels:      dc.l    TxtLives,TxtInvincible,TxtStage,TxtFull,TxtSkip,TxtSprites
-                dc.l    TxtShield,TxtBox,TxtSound,TxtExit
+                dc.l    TxtShield,TxtBox,TxtLaser,TxtSound,TxtExit
 TxtLives:       dc.b    "infinite lives",0
 TxtInvincible:  dc.b    "invincibility",0
 TxtStage:       dc.b    "start stage",0
@@ -616,6 +628,7 @@ TxtSkip:        dc.b    "stage skip key n",0
 TxtSprites:     dc.b    "sprite bullets",0
 TxtShield:      dc.b    "bits stop bullets",0
 TxtBox:         dc.b    "balanced ship box",0
+TxtLaser:       dc.b    "red laser full size",0
 TxtSound:       dc.b    "sound effect",0
 TxtExit:        dc.b    "exit",0
 

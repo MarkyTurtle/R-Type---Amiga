@@ -2529,8 +2529,9 @@ UpdateAntiAirLaser:
                 move.w  #$1E05,d1                   ; 30 lines, 5 words
                 bsr.w   BlitBob
                 move.w  (a7)+,d1
-                add.w   #$E,d1
-                move.w  d6,d0
+                jsr     (MJ_LASERMAP).l             ; (enhanced, in place of add.w #$E,d1
+                                                    ;  and move.w d6,d0: LaserMapHook - its
+                                                    ;  top and bottom against the map too)
                 add.w   d7,d0
                 bsr.w   GetMapCell                  ; front end in a solid cell?
                 beq.b   .01c2e

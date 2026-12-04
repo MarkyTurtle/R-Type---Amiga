@@ -56,6 +56,8 @@ class Level(Title):
         u.mem_write(syms('resident.bin.lst')['BitsShield'], b'\x00')
         # and the ship hits the scenery at the original's one point
         u.mem_write(syms('resident.bin.lst')['ShipBox'], b'\x00')
+        # and the red laser hits the map at its middle only
+        u.mem_write(syms('resident.bin.lst')['LaserFull'], b'\x00')
         disp = open(os.path.join(BUILD, 'display.bin'), 'rb').read()
         u.mem_write(DISP_ORG, disp)
         u.mem_write(layout()['DISP_LOAD'], disp)    # (LoadDisplay copies it up from there)
