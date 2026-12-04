@@ -429,7 +429,7 @@ the hooks are files of their own, split so that the top of memory is free during
   Stage 2 loads it once to `RES_ORG` (`$49D48`), the gap between the object table and the level
   file at `$4A2E4` (`RES_LIMIT`), which nothing else uses. Engine symbols below `$8000` are
   reached with short addresses, its own variables PC-relative where the 68000 allows.
-- `src/scroller.s` (5.8K, full to the sprite data at `SPRBUF`) is the display in play, and the
+- `src/scroller.s` (5.7K, to 164 bytes below the sprite data at `SPRBUF`; 60 in the raster build) is the display in play, and the
   code only play needs (the sprite bullets, `LaserMap`, `ForceMap`): loaded with each level.
 - `src/menu.s` (about 2K) is the title menu, only needed on the title. The engine's
   `LoadShared` (now `LoadTitle` in `resident.s`) loads it with the title file every time the
@@ -493,7 +493,7 @@ comparisons run with them off). They aren't cheats: a game with them goes into t
     those its edges crossed. Now each frame the four corners of its box (`ForceHitbox`) too
     (`ForceMap`, in the copper interrupt after `UpdateForce`).
   - The extra points only hit a cell (the map's hit bit, which the blaster turrets take) or clear
-    a destructible one (`Touch`): the laser still ends, and the Force still stops and moves,
+    a destructible one (`TouchCell`): the laser still ends, and the Force still stops and moves,
     only as the original's did.
 
 ## Memory during play (512K chip)
@@ -513,7 +513,7 @@ comparisons run with them off). They aren't cheats: a game with them goes into t
 | up to `$7C3FF` | **free**: one block (on stages 2-8 up to `$73933`) |
 | `$73934–$7C3FF` | in play on stages 2-8: the third shown buffer (`THIRD`, `ThreeBufs` in `scroller.s`) |
 | `$7C400–$7DD95` | in play: the two draw lists, the in-between picture's list, the copper's detour and the scroller's variables (the MFM buffer's place, used only while loading) |
-| `$7DE00–$7FFFF` | in play: the scroller (`scroller.s`, to `$7F51F`) and the sprite bullets' sprite data (`SPRBUF`, `$7F548`); loaded to `$7A100` with each level and copied up. On the title: the MFM buffer's end, the high scores' buffer (`$7F400`), the title menu (`$7F600`) |
+| `$7DE00–$7FFFF` | in play: the scroller (`scroller.s`, to `$7F4A3`) and the sprite bullets' sprite data (`SPRBUF`, `$7F548`); loaded to `$7A100` with each level and copied up. On the title: the MFM buffer's end, the high scores' buffer (`$7F400`), the title menu (`$7F600`) |
 
 Free above each level in play, up to the draw lists on stage 1 and up to the third buffer on
 the others (`build.py` prints it):

@@ -49,7 +49,10 @@
 ;     bullet slots before and after the engine's sprite data (SPRBUF), only
 ;     their control words written each frame;
 ;   - balanced collisions' map tests for the red laser (LaserMap) and the
-;     Force (ForceMap), sharing Touch.
+;     Force (ForceMap), sharing TouchCell.
+;
+; Engine symbols below $8000 are reached with short (.w) addresses: two bytes
+; less each, which the raster build (RASTER, below) needs to fit below SPRBUF.
 ;==============================================================================
 
                 include "files.i"
@@ -280,7 +283,7 @@ DispEnter:
                 dbra    d1,.clear
                 moveq   #2,d2                   ; a third shown buffer on this stage?
                 moveq   #0,d0
-                move.b  (Level).l,d0
+                move.b  (Level).w,d0
                 cmp.w   #8,d0
                 bcc.b   .two
                 lea.l   (ThreeBufs).l,a0
@@ -311,7 +314,7 @@ DispEnter:
                 move.l  #DRAW_LISTS+MAXDRAW*D_SIZE,(DrawPrev).l
                 move.l  #DRAW_LISTS,(DrawPtr).l
                 move.l  #DRAW_LISTS+MAXDRAW*D_SIZE,(DrawEnd).l
-                move.l  #BASE0,(DrawBuffer).l
+                move.l  #BASE0,(DrawBuffer).w
                 bsr.w   FindWaitEC              ; the copper list's wait for line $EC:
                 lea.l   4(a0),a1
                 move.l  a1,(CopperBack).l       ;  where SubList goes back to,
@@ -326,9 +329,9 @@ DispEnter:
                 move.w  #PF_LINE-40,(a1)
 .w:             btst.b  #$6,$2(a6)
                 bne.b   .w
-                st.b    (Flip50Hz).l            ; the display flips every frame
+                st.b    (Flip50Hz).w            ; the display flips every frame
                 ifd     RASTER
-                lea.l   (CopperList).l,a0       ; (the copper's COLOR00 write: a no-op)
+                lea.l   (CopperList).w,a0       ; (the copper's COLOR00 write: a no-op)
 .c0:            cmp.w   #$0180,(a0)+
                 bne.b   .c0
                 move.w  #$01FE,-2(a0)
@@ -340,10 +343,10 @@ DispEnter:
 ; DispLeave: from any other ClearPlayfield: the original's layout again.
 DispLeave:
                 movem.l d0-d2/a0-a1,-(a7)
-                clr.b   (Flip50Hz).l            ; (SprBuild stops)
+                clr.b   (Flip50Hz).w            ; (SprBuild stops)
                 bsr.w   SprRestore              ; the engine's sprite pointers back
                 ifd     RASTER
-                lea.l   (CopperList).l,a0       ; (the copper's COLOR00 write back)
+                lea.l   (CopperList).w,a0       ; (the copper's COLOR00 write back)
 .c0:            cmp.w   #$01FE,(a0)+
                 bne.b   .c0
                 move.w  #$0180,-2(a0)
@@ -355,33 +358,33 @@ DispLeave:
                 move.w  #$A8,(a0)
                 move.w  #$A8,(a1)
                 move.l  #SCREEN_A,d0            ; as SetBitplanes left it
-                tst.b   (BufferToggle).l
+                tst.b   (BufferToggle).w
                 bne.b   .a
                 move.l  #SCREEN_B,d0
-.a:             move.l  d0,(DrawBuffer).l
+.a:             move.l  d0,(DrawBuffer).w
                 lea.l   ($48BBA).l,a0           ; and the copper on the other screen, as
-                move.w  (FineScrollY).l,d0      ;  SetBitplanes points it (the text screens
+                move.w  (FineScrollY).w,d0      ;  SetBitplanes points it (the text screens
                 lsl.w   #2,d0                   ;  that follow type into the screens at once,
                 move.l  (a0,d0.w),d0            ;  and the ending never flips: without this
                 add.l   #$3C8C0,d0              ;  the copper still showed the scroller's
-                tst.b   (BufferToggle).l        ;  last buffer)
+                tst.b   (BufferToggle).w        ;  last buffer)
                 bne.b   .b
                 add.l   #$2EBC0-$3C8C0,d0
-.b:             lea.l   (CopBplPtrs).l,a0
+.b:             lea.l   (CopBplPtrs).w,a0
                 moveq   #3,d1
                 moveq   #52,d2
-                jsr     (SetCopperPtrs).l
-                move.w  (ScrollBplcon1).l,(CopBplcon1).l
+                jsr     (SetCopperPtrs).w
+                move.w  (ScrollBplcon1).w,(CopBplcon1).w
                 movem.l (a7)+,d0-d2/a0-a1
                 rts
 
 ; FindModulos -> a0, a1 = the copper list's BPL1MOD and BPL2MOD values (the
 ; first, the playfield's)
 FindModulos:
-                lea.l   (CopperList).l,a0
+                lea.l   (CopperList).w,a0
 .f1:            cmp.w   #$0108,(a0)+
                 bne.b   .f1
-                lea.l   (CopperList).l,a1
+                lea.l   (CopperList).w,a1
 .f2:            cmp.w   #$010A,(a1)+
                 bne.b   .f2
                 rts
@@ -389,7 +392,7 @@ FindModulos:
 ; FindWaitEC -> a0 = the copper list's wait for line $EC (or the jump that
 ; replaced it)
 FindWaitEC:
-                lea.l   (CopperList).l,a0
+                lea.l   (CopperList).w,a0
 .f:             cmp.l   #$EC01FFFE,(a0)
                 beq.b   .r
                 cmp.l   #$008A0000,(a0)
@@ -409,9 +412,9 @@ FindWaitEC:
 DispFrame:
                 move.l  #SubList,(CUSTOM+$84).l
                 addq.w  #1,(CoperCount).l
-                move.w  #1,(ShipUpdatesLeft).l  ; the ship moves every frame, flip or not
-                clr.w   (FlipCountdown).l
-                clr.b   (FrameReady).l
+                move.w  #1,(ShipUpdatesLeft).w  ; the ship moves every frame, flip or not
+                clr.w   (FlipCountdown).w
+                clr.b   (FrameReady).w
                 tst.w   (Queued).l
                 beq.b   .r
                 movem.l d0/a0,-(a7)
@@ -422,7 +425,7 @@ DispFrame:
                 sub.w   (CoperAtFlip).l,d0
                 cmp.w   B_STEP(a0),d0
                 blt.b   .no
-                st.b    (FrameReady).l
+                st.b    (FrameReady).w
 .no:            movem.l (a7)+,d0/a0
 .r:             rts
 
@@ -448,7 +451,7 @@ WaitFree:       move.w  (NBufs).l,d0
                 subq.w  #2,d0
                 cmp.w   (Queued).l,d0
                 bge.b   .r
-                st.b    (FrameReady).l
+                st.b    (FrameReady).w
                 bra.b   WaitFree
 .r:             rts
 
@@ -456,7 +459,7 @@ WaitFree:       move.w  (NBufs).l,d0
 ; the buffers change).
 DispDrain:      tst.w   (Queued).l
                 beq.b   .r
-                st.b    (FrameReady).l
+                st.b    (FrameReady).w
                 bra.b   DispDrain
 .r:             rts
 
@@ -484,7 +487,7 @@ Queue:          bsr.w   DueBase
                 bsr.w   NextIdx
                 move.w  d0,(DrawIdx).l
                 addq.w  #1,(Queued).l
-                st.b    (FrameReady).l
+                st.b    (FrameReady).w
                 rts
 
 
@@ -633,7 +636,7 @@ SprChains:      dc.l    $490A2,$4914A,$491F2,$4929A     ; SPR4-7 (the engine's)
 ; SprSetCop: d0.w = a channel, d1.l = a list: the copper's pointer.  Uses a0.
 SprSetCop:      cmp.w   #4,d0
                 bcc.b   .s
-                lea.l   (CopForceSprites).l,a0  ; SPR0PTH's value, PTL's 4 on
+                lea.l   (CopForceSprites).w,a0  ; SPR0PTH's value, PTL's 4 on
                 bra.b   .w
 .s:             lea.l   (CopSpr4+2-32).l,a0     ; SPR4PTH's value (CopSpr4+2), PTL's 4 on
 .w:             move.w  d0,-(a7)
@@ -679,30 +682,30 @@ SprPicList:     move.w  (DrawIdx).l,d2
 ; A Bit not owned as SprBuild puts it, next to the ship.  Uses a0.
 SprSpan:        cmp.w   #2,d0
                 bcc.b   .b
-                cmpi.w  #$60,(ForcePos).l       ; the Force (at x 0: not shown)
+                cmpi.w  #$60,(ForcePos).w       ; the Force (at x 0: not shown)
                 bcs.b   .none
                 moveq   #0,d5
-                move.b  (ForceAnimLevel).l,d5   ; (its height, as UpdateForce's)
+                move.b  (ForceAnimLevel).w,d5   ; (its height, as UpdateForce's)
                 lsl.w   #4,d5
-                lea.l   (ForceAnimTable).l,a0
+                lea.l   (ForceAnimTable).w,a0
                 move.w  $E(a0,d5.w),d5
-                move.w  (ForceY).l,d4
+                move.w  (ForceY).w,d4
                 add.w   d4,d5
                 rts
-.b:             move.w  (ShipY).l,d4            ; the ship
+.b:             move.w  (ShipY).w,d4            ; the ship
                 moveq   #14,d5
                 add.w   d4,d5
                 cmp.w   #3,d0
                 beq.b   .r
                 sub.w   #13,d4                  ; with the Bits (not owned: next to it)
                 add.w   #13,d5
-                btst.b  #0,(BitsFlags).l
+                btst.b  #0,(BitsFlags).w
                 beq.b   .u
-                move.w  (UpperBitY).l,d4
-.u:             btst.b  #1,(BitsFlags).l
+                move.w  (UpperBitY).w,d4
+.u:             btst.b  #1,(BitsFlags).w
                 beq.b   .r
                 moveq   #12,d5
-                add.w   (LowerBitY).l,d5
+                add.w   (LowerBitY).w,d5
 .r:             rts
 .none:          moveq   #0,d4
                 moveq   #0,d5
@@ -864,7 +867,7 @@ SprBullet:      move.w  d3,d1
 ; into their slots.  All registers free.
 SprBuild:       tst.b   (SB_ON).l
                 beq.w   .r
-                tst.b   (Flip50Hz).l            ; (DispLeave going on)
+                tst.b   (Flip50Hz).w            ; (DispLeave going on)
                 beq.w   .r
                 move.w  (ShowIdx).l,d0          ; the picture on the screen: bullets?
                 mulu.w  #SB_PICSIZE,d0
@@ -879,8 +882,8 @@ SprBuild:       tst.b   (SB_ON).l
                 beq.w   .r                      ;  do if so already)
                 bra.w   SprIdle
 .on:            st.b    (SB_OURS).l
-                move.w  (ShipY).l,d3            ; Bits not owned: next to the ship
-                btst.b  #0,(BitsFlags).l
+                move.w  (ShipY).w,d3            ; Bits not owned: next to the ship
+                btst.b  #0,(BitsFlags).w
                 bne.b   .ub
                 move.w  d3,d1
                 sub.w   #13,d1
@@ -888,7 +891,7 @@ SprBuild:       tst.b   (SB_ON).l
                 subq.w  #1,d2
                 lea.l   (SB_E4).l,a0
                 bsr.w   SprSetV
-.ub:            btst.b  #1,(BitsFlags).l
+.ub:            btst.b  #1,(BitsFlags).w
                 bne.b   .lb
                 move.w  d3,d1
                 add.w   #15,d1
@@ -1061,7 +1064,7 @@ SprIdles:       dc.l    SB_E4
 ; after their slots (their lines when the frame changed, else their control
 ; words, which UpdateForce writes each frame) - and when its size changes
 ; (its level), the slots after them made again.
-SprForce:       lea.l   (CopForceSprites).l,a1
+SprForce:       lea.l   (CopForceSprites).w,a1
                 move.w  (a1),d0
                 swap    d0
                 move.w  4(a1),d0
@@ -1107,7 +1110,7 @@ SprForce:       lea.l   (CopForceSprites).l,a1
                 move.l  a0,(SB_AFT).l
                 lea.l   2*SB_FREG(a0),a0
                 move.l  a0,(SB_AFT+4).l
-.same:          cmpi.w  #$60,(ForcePos).l       ; (not shown, x 0: not needed - the
+.same:          cmpi.w  #$60,(ForcePos).w       ; (not shown, x 0: not needed - the
                 bcc.b   .sh                     ;  copper past it; the whole frame when
                 st.b    (SB_FCOPY).l            ;  it is shown again)
                 rts
@@ -1178,10 +1181,10 @@ LaserMap:       move.b  (Balanced).l,d0
                 add.w   d2,d0
                 move.w  d3,d1
                 add.w   d4,d1
-; Touch: the map cell at d0, d1 (game coordinates): solid, marked hit (as
+; TouchCell: the map cell at d0, d1 (game coordinates): solid, marked hit (as
 ; the shots and the Force do: a blaster turret takes it), and destructible,
 ; cleared.  Uses d0, d1, a4.
-Touch:          jsr     (GetMapCell).w
+TouchCell:      jsr     (GetMapCell).w
                 beq.b   .r
                 bset.b  #5,(a4)                 ; hit
                 btst.b  #4,(a4)
@@ -1223,7 +1226,7 @@ ForceMap:       tst.b   (Balanced).l
                 btst    #1,d4
                 beq.b   .y
                 add.w   d7,d1
-.y:             bsr.b   Touch
+.y:             bsr.b   TouchCell
                 dbra    d4,.k
 .o:             bra.w   SprBuild
 
@@ -1296,7 +1299,7 @@ CurBuf:
 ;==============================================================================
 DispSetBitplanes:
                 move.w  (CoperCount).l,(CoperAtFlip).l
-                eori.b  #$FF,(BufferToggle).l
+                eori.b  #$FF,(BufferToggle).w
                 move.w  (ShowIdx).l,d0          ; the next picture waiting
                 bsr.w   NextIdx
                 move.w  d0,(ShowIdx).l
@@ -1306,10 +1309,10 @@ DispSetBitplanes:
 .q:             move.w  d0,-(a7)
                 bsr.w   NextIdx                 ; (DrawBuffer: the buffer after it - with
                 bsr.w   BufAt                   ;  two, the one drawn next; it changes at
-                move.l  B_BASE(a0),(DrawBuffer).l   ;  every flip, as the tools expect)
+                move.l  B_BASE(a0),(DrawBuffer).w   ;  every flip, as the tools expect)
                 move.w  (a7)+,d0
                 bsr.w   BufAt
-                move.w  B_CON(a0),(CopBplcon1).l    ; (the logic may be a frame on)
+                move.w  B_CON(a0),(CopBplcon1).w    ; (the logic may be a frame on)
                 bsr.w   BuildSubList
                 move.l  B_BASE(a0),d0
                 moveq   #0,d1
@@ -1318,10 +1321,10 @@ DispSetBitplanes:
                 move.w  B_V(a0),d1
                 mulu.w  #PF_LINE,d1
                 add.l   d1,d0
-                lea.l   (CopBplPtrs).l,a0
+                lea.l   (CopBplPtrs).w,a0
                 moveq   #3,d1
                 moveq   #PR_BYTES,d2
-                jmp     (SetCopperPtrs).l
+                jmp     (SetCopperPtrs).w
 
 ;==============================================================================
 ; DispDrawMap: DrawMap.  The fine scroll as DrawMap sets it, then the
@@ -1330,16 +1333,16 @@ DispSetBitplanes:
 DispDrawMap:
                 raster  RASTER_SCAN
                 moveq   #0,d0
-                move.w  (ScrollX).l,d0
+                move.w  (ScrollX).w,d0
                 move.w  d0,d1
                 and.w   #$F,d1
-                move.w  d1,(FineScrollX).l
+                move.w  d1,(FineScrollX).w
                 neg.w   d1
                 add.w   #$F,d1
                 move.w  d1,d2
                 lsl.w   #$4,d1
                 or.w    d2,d1
-                move.w  d1,(ScrollBplcon1).l
+                move.w  d1,(ScrollBplcon1).w
                 lsr.w   #$3,d0
                 and.w   #$FFFE,d0               ; d0 = 2 x the first column (as DrawMap)
                 ; A level that loops back (level 5's boss: ScrollX from $BC0 back to
@@ -1348,7 +1351,7 @@ DispDrawMap:
                 ; and only the new columns are drawn, as the map against SHADOW
                 ; finds them - not the whole screen again.  Until the run-on is used
                 ; up (LOOP_MAXCOL): then back where ScrollX is, all drawn again.
-                move.w  (ScrollX).l,d1
+                move.w  (ScrollX).w,d1
                 move.w  d1,d2
                 sub.w   (LastSX).l,d2
                 move.w  d1,(LastSX).l
@@ -1363,15 +1366,15 @@ DispDrawMap:
                 cmp.w   #LOOP_MAXCOL,d1
                 bls.b   .lc
                 clr.w   (LoopShift).l
-                move.w  (ScrollX).l,d1
+                move.w  (ScrollX).w,d1
                 lsr.w   #4,d1
 .lc:            add.w   d1,d1
                 and.l   #$FFFF,d1
                 move.l  d1,(BufCol).l           ; 2 x the buffers' first column
-                move.w  (ScrollY).l,d2
+                move.w  (ScrollY).w,d2
                 move.w  d2,d3
                 and.w   #$F,d3
-                move.w  d3,(FineScrollY).l
+                move.w  d3,(FineScrollY).w
                 lsr.w   #$2,d2
                 and.w   #$FFFC,d2               ; d2 = the first row x 4
                 moveq   #0,d4
@@ -1394,7 +1397,7 @@ DispDrawMap:
                 lea.l   (ROW_TABLE).l,a0
                 movea.l (a0,d2.w),a0
                 adda.l  d0,a0                   ; a0 = the first cell
-                movea.l (MapRowBytes).l,a2
+                movea.l (MapRowBytes).w,a2
                 suba.w  #2*PF_COLS,a2           ; a2 = to the next row's first cell
                 movea.l (LV_Tiles).l,a3
                 move.w  (FirstSlot).l,d4        ; d4 = the row's slot
@@ -1475,7 +1478,7 @@ Cell:           move.w  (a0)+,d1
                 moveq   #0,d1
                 move.w  -2(a0),d1
                 moveq   #0,d0
-                move.w  (ScrollX).l,d0
+                move.w  (ScrollX).w,d0
                 lsr.w   #$3,d0
                 and.w   #$FFFE,d0
                 move.w  d1,d7
@@ -1609,13 +1612,13 @@ DispRecObj:
                 clr.l   (a3)+                   ; D_A3
                 move.w  d2,(a3)+                ; D_ORD
                 move.w  $A(a0),d0
-                add.w   (ScrollX).l,d0
+                add.w   (ScrollX).w,d0
                 move.w  d0,(a3)+                ; D_X, in the level
                 move.w  $C(a0),d0
-                add.w   (ScrollY).l,d0
+                add.w   (ScrollY).w,d0
                 move.w  d0,(a3)+                ; D_Y
-                move.w  (ScrollX).l,(DrawSX).l
-                move.w  (ScrollY).l,(DrawSY).l
+                move.w  (ScrollX).w,(DrawSX).l
+                move.w  (ScrollY).w,(DrawSY).l
                 move.w  d1,(a3)+                ; D_SIZE_W
                 move.l  a2,(a3)+                ; D_GFX
                 move.l  d4,(a3)+                ; D_MASK
@@ -1634,12 +1637,12 @@ DispRecBob:
                 movea.l (DrawPtr).l,a4
                 cmpa.l  (DrawEnd).l,a4
                 bcc.w   .r
-                add.w   (ScrollX).l,d0
+                add.w   (ScrollX).w,d0
                 move.w  d0,D_X(a4)              ; in the level
-                add.w   (ScrollY).l,d3
+                add.w   (ScrollY).w,d3
                 move.w  d3,D_Y(a4)
-                move.w  (ScrollX).l,(DrawSX).l
-                move.w  (ScrollY).l,(DrawSY).l
+                move.w  (ScrollX).w,(DrawSX).l
+                move.w  (ScrollY).w,(DrawSY).l
                 move.w  d1,D_SIZE_W(a4)
                 move.l  a1,D_GFX(a4)
                 move.l  a2,D_MASK(a4)
@@ -1926,7 +1929,7 @@ RenderList:
 RenderMid:      bsr.w   Bring
                 bsr.w   SprPicStart             ; (the picture's sprite bullets: none yet)
                 movea.l a2,a4                   ; a4 = the half-way list, or 0
-                move.w  (FineScrollX).l,d0      ; from the level to the screen: x + OffX
+                move.w  (FineScrollX).w,d0      ; from the level to the screen: x + OffX
                 sub.w   (DrawSX).l,d0           ;  in the buffer's pixels (less its
                 sub.w   #VIEW_LEFT,d0           ;  left margin), y + OffY in the
                 move.w  d0,(OffX).l             ;  screen's lines (at the scroll the
@@ -2082,7 +2085,7 @@ Bring:
                 move.l  a5,(CurBufPtr).l
                 move.w  (CurS).l,B_S(a5)
                 move.w  (CurV).l,B_V(a5)
-                move.w  (ScrollBplcon1).l,B_CON(a5)
+                move.w  (ScrollBplcon1).w,B_CON(a5)
 .wait1:         btst.b  #$6,$2(a6)
                 bne.b   .wait1
                 move.l  #$FFFFFFFF,$44(a6)
