@@ -9,7 +9,7 @@ Reverse-engineering and annotated disassembly of the Amiga **R-Type** (Electric 
 | Folder | Contents |
 |---|---|
 | [`original/`](original/) | Byte-identical, annotated disassembly of the original disk, the extraction tools and documentation |
-| [`enhanced/`](enhanced/README.md) | The game on an ordinary AmigaDOS (OFS) disk, bootable on Kickstart 1.3: files read with the 4489_byteloader, ZX0-packed, cached in spare memory, high scores saved to a block of their own. A title menu with cheats (infinite lives, invincibility, start stage, full weapons, stage skip, sound test) and the sprite bullets switch. A faster display: a corkscrew scroller that draws only what changes, and 50 Hz (an in-between picture between the game's 25 Hz frames, with run-ahead and a third buffer: a new picture in 97-100% of PAL frames; the enemy bullets as hardware sprites). Runs on the A500 and the A1200. Next: more 50 Hz on the busiest stages; later, CD32 pad |
+| [`enhanced/`](enhanced/README.md) | The game on an ordinary AmigaDOS (OFS) disk, bootable on Kickstart 1.3: files read with the 4489_byteloader, ZX0-packed, cached in spare memory, high scores saved to a block of their own. A title menu with cheats (infinite lives, invincibility, start stage, full weapons, stage skip, sound test) and options. A faster display: a corkscrew scroller that draws only what changes, and 50 Hz (an in-between picture between the game's 25 Hz frames, with run-ahead and a third buffer: a new picture in 97-100% of PAL frames; the enemy bullets as hardware sprites; cheaper collisions). Arcade-style options: the Bits stop enemy bullets, and balanced collisions with the scenery for the ship, the red laser and the Force. Runs on the A500 and the A1200. Next: cheaper game logic for more 50 Hz; later, CD32 pad |
 
 Documentation is in [`original/docs/`](original/docs/README.md):
 
@@ -45,7 +45,8 @@ Stage 1's full map and the R-9's tilt frames, rendered straight from the disk da
 - [x] Level B (the tiles, map, music and graphics) as sources: labelled blocks that level A points into by label, so both can be assembled anywhere
 - [x] Enhanced version: AmigaDOS disk, file cache, title menu and cheats, A1200 support; every level checked frame by frame against the original in an emulator, and played through in WinUAE
 - [x] Enhanced display: the corkscrew scroller, clipped BOBs and 50 Hz with run-ahead; the screen checked against the original's drawing code in an emulator, and played through on an A500 and an A1200
-- [ ] Still open: more 50 Hz on the busiest stages, the music players' disassembly; low priority: CD32 pad support – see [TODO.md](original/docs/TODO.md)
+- [x] Enhanced options (Dec 2026): the enemy bullets as hardware sprites, the Bits stopping enemy bullets and balanced scenery collisions as in the arcade; level 5's boss loop fixed
+- [ ] Still open: more 50 Hz on the busiest stages (cheaper game logic), the music players' disassembly; low priority: CD32 pad support – see [TODO.md](original/docs/TODO.md)
 
 ## Game data
 

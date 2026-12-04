@@ -80,8 +80,12 @@ DJ_FRAME        equ     DISP_ORG+30
 DJ_FRAMEDONE    equ     DISP_ORG+36
 DJ_RECOBJ       equ     DISP_ORG+42     ; ObjAnimDraw in play: onto the draw list
 DJ_DRAIN        equ     DISP_ORG+48     ; until every picture drawn has been shown
-DJ_SPRITES      equ     DISP_ORG+54     ; each frame (CopperInt): the bullets into the sprites
-DJ_LASER        equ     DISP_ORG+60     ; LaserMapHook in play: the red laser's top and bottom
+DJ_SPRITES      equ     DISP_ORG+54     ; each frame (CopperInt's end): ForceMap (the Force's
+                                        ;  corners against the map), then SprBuild (the
+                                        ;  shown picture's bullets into the sprites)
+DJ_LASER        equ     DISP_ORG+60     ; LaserMapHook in play: LaserMap, the red laser's top
+                                        ;  and bottom (and when fired the cells before the
+                                        ;  ship) against the map
 DRAW_LISTS      equ     $7C400          ; in play: the draw lists (the MFM buffer's place,
                                         ;  used only while loading)
 

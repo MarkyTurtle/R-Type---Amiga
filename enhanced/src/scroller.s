@@ -33,7 +33,23 @@
 ;  3. the game's BOBs (DispClipBlit), clipped to what is shown, each one put
 ;     on X's list.
 ; SHADOW's slots are the screen's 21 columns; when the scroll moves on a
-; column they move with it (ShadowFollow).
+; column they move with it (ShadowFollow).  A level that loops back (level
+; 5's boss) is carried on: the buffers' column goes on to the right
+; (LoopShift) while the map is read where ScrollX is.
+;
+; 50 Hz (enhanced/README.md, "50 Hz"): the BOBs are recorded on draw lists
+; (DispRecBob, DispRecObj) at the scroll they were drawn at (DrawSX), and at
+; the game frame's end two pictures are drawn - an in-between one, each BOB
+; half way from where it was (Render1, RenderMid), then the game frame's own
+; - into whichever of two or three shown buffers is free (WaitFree), each
+; shown on its frame (Queue, DispFrame).
+;
+; Also here, as they are only needed in play:
+;   - the enemy bullets as hardware sprites (SprInit ... SprForce): fixed
+;     bullet slots before and after the engine's sprite data (SPRBUF), only
+;     their control words written each frame;
+;   - balanced collisions' map tests for the red laser (LaserMap) and the
+;     Force (ForceMap), sharing Touch.
 ;==============================================================================
 
                 include "files.i"
@@ -67,8 +83,8 @@ raster          macro
                 jmp     (DispFrameDone).l
                 jmp     (DispRecObj).l
                 jmp     (DispDrain).l
-                jmp     (ForceMap).l
-                jmp     (LaserMap).l
+                jmp     (ForceMap).l            ; DJ_SPRITES (ForceMap goes on to SprBuild)
+                jmp     (LaserMap).l            ; DJ_LASER
 
 PR_BYTES        equ     42              ; a plane's line: 20 words fetched, 1 hidden
 PF_LINE         equ     4*PR_BYTES      ; a line, 168

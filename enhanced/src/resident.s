@@ -1,12 +1,27 @@
 ;==============================================================================
-; R-Type (enhanced): the resident part of the menu - the cheats' hooks
+; R-Type (enhanced): the resident part - the engine's hooks and the settings
 ;==============================================================================
-; Loaded once by stage 2 to RES_ORG ($49D0A, files.i), the gap between the
-; engine's object table and the level file, which nothing else uses.  It
-; holds what must stay in memory through a game: the engine's hooks for the
-; cheats and the cheat settings.  The title menu itself (menu.s) is only
-; needed on the title, so it is loaded with the title file each time
-; (LoadTitle) to the top of memory, which is free during play.
+; Loaded once by stage 2 to RES_ORG ($49D48, files.i), the gap between the
+; engine's object table and the level file, which nothing else uses (up to
+; RES_LIMIT, $4A2E4: full to a few bytes).  It holds what must stay in memory
+; through a game:
+;   - the cheats' hooks and the options' settings (CheatFlags is in the
+;     engine; StartStage, Weapons, SpriteBullets, BitsShield, Balanced here)
+;   - the title's loading (LoadTitle) and the scroller's (LoadDisplay)
+;   - the scroller's hooks: each goes to the scroller's jump table (DJ_* in
+;     files.i) while DispMode is set, else does what the original did
+;   - SpriteHook, the copper interrupt's ship and Bits sprites (the sprite
+;     bullets' slots around them in play)
+;   - the object pool fix (PoolPopHook, InsertHook)
+;   - the arcade-style options: BulletShield (the Bits stop the enemy
+;     bullets), ShipMapHook and LaserMapHook (balanced collisions; the
+;     Force's is the scroller's ForceMap)
+; The title menu itself (menu.s) is only needed on the title, so it is
+; loaded with the title file each time (LoadTitle) to the top of memory,
+; which is free during play.
+;
+; Engine symbols below $8000 are reached with short (.w) addresses, and this
+; file's own variables PC-relative where the 68000 allows it, to save room.
 ;
 ; Assembled after the engine, against its symbols (build/game_syms.i).  The
 ; engine reaches it through the jump table below (MJ_* in files.i); each

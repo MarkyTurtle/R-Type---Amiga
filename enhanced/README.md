@@ -12,11 +12,19 @@ itself is the original's, with:
 - a faster display: the **corkscrew scroller** draws only what changes (a game frame takes about
   half as long), BOBs are clipped at the screen's edges, and the display runs at **50 Hz**. An
   in-between picture goes between the game's 25 Hz frames, and with **run-ahead** there's a new
-  picture in 97-100% of PAL frames on every stage (a third shown buffer on stages 2-8).
+  picture in 97-100% of PAL frames on every stage (a third shown buffer on stages 2-8); the
+  enemy bullets can be **hardware sprites**, and the collisions against shots and lasers are
+  cheaper;
+- **arcade-style options** (on by default, each can be turned off): the Bits stop the enemy
+  bullets, and **balanced collisions** with the scenery for the ship, the red laser and the
+  Force (below, *Arcade-style options*);
+- fixes: the object pool's hang with all 41 objects in use, and level 5's boss loop (the boss
+  jumping for a frame, a missed picture and a black frame at each loop).
 
-Status (Dec 2026): all of this is on `main`, and the game has been played through on an A500 and
-an A1200. Next, in `../original/docs/TODO.md` section 7: the rest of *More 50 Hz* (cheaper BOB
-set-up and blits, a third buffer; a blitter queue later), then, low priority, CD32 pad support.
+Status (Dec 2026): all of this is on `main`, played through on an A500 and an A1200, and the
+latest (the sprite bullets, level 5's loop, the arcade-style options) checked on the machine.
+Next, in `../original/docs/TODO.md` section 7: the rest of *More 50 Hz* (cheaper logic; a
+blitter queue later), then, low priority, the memory optimisations and CD32 pad support.
 
 ```sh
 python3 -I enhanced/tools/build.py       # -> enhanced/build/rtype.adf
@@ -337,9 +345,10 @@ its new tiles, green the in-between picture, blue the game frame's own picture, 
 The copper's COLOR00 write is turned off meanwhile, so a colour carries on past the top of the
 frame. CI attaches it as **R-Type-enhanced-raster-adf**.
 
-Measured (`tools/timing.py`, 2600 game frames of each stage): 25.0 game frames a second (24.9 on
-stages 3 and 4, where the original slows too), and a new picture in 85–90% of the PAL frames
-(stage 8 100%). The rest are the busiest moments, at 25 Hz as before.
+Measured (`tools/timing.py --fixed`, Dec 2026): a new picture in 97-100% of the PAL frames over
+each stage; in the busiest stretches, stage 1's boss 88.2%, stage 3's early stretch 89.4% and
+stage 5's 97.0% (the stage-clear screens, which count the bonus at their own pace, left out).
+The game stays at 25 game frames a second, slowing only where the original does (stage 3).
 
 `tools/screen_compare.py` compares each game frame's own picture with the original's, as before;
 the in-between ones exist only here (`on_mid` in `screen.py` shows them).
@@ -411,14 +420,18 @@ them on, a later start stage included, doesn't go into the high-score table. The
 until the machine is reset. The original's hidden trainer (`sumita.` as a high-score name)
 still works and still shows `trainer`.
 
-**Where the code is.** The engine is full (its spare disk-code space is down to 20 bytes) and
-nothing in it may move, because the level files call it at fixed addresses. So the menu and the
-cheats are files of their own, split so that the top of memory is free during play:
+**Where the code is.** The engine is full (its spare disk-code space went on the cheats, and its
+padding before `$5DE4` on `FastHitByShots`/`FastHitByLasers`; 8 bytes are left) and nothing in
+it may move, because the level files call it at fixed addresses. So the menu, the cheats and
+the hooks are files of their own, split so that the top of memory is free during play:
 
-- `src/resident.s` (about 380 bytes) is what a game needs: the cheats' hooks and the settings.
+- `src/resident.s` (1.4K, full to 24 bytes) is what a game needs: the hooks and the settings.
   Stage 2 loads it once to `RES_ORG` (`$49D48`), the gap between the object table and the level
-  file at `$4A2E4` (`RES_LIMIT`), which nothing else uses.
-- `src/menu.s` (about 1.6K) is the title menu, only needed on the title. The engine's
+  file at `$4A2E4` (`RES_LIMIT`), which nothing else uses. Engine symbols below `$8000` are
+  reached with short addresses, its own variables PC-relative where the 68000 allows.
+- `src/scroller.s` (5.8K, full to the sprite data at `SPRBUF`) is the display in play, and the
+  code only play needs (the sprite bullets, `LaserMap`, `ForceMap`): loaded with each level.
+- `src/menu.s` (about 2K) is the title menu, only needed on the title. The engine's
   `LoadShared` (now `LoadTitle` in `resident.s`) loads it with the title file every time the
   title starts, to `MENU_ORG` (`$7F600`), at the top of memory (`MENU_LIMIT`).
 
@@ -439,17 +452,56 @@ reaches them through jump tables at `RES_ORG` and `MENU_ORG` (`MJ_*` in `files.i
 | `MJ_WEAPONS` | the end of `ResetShipWeapons` | full weapons, when called from `SpawnShip` (`SpawnShipArmed`) |
 | `MJ_SCORE` | `St_HighScore`'s `move.l Score,d0` | 0 after a game with cheats, so it gets no place |
 | `MJ_LOADTITLE` | `LoadShared` | the title file, then the title menu |
+| `MJ_LOOPWAIT` | `MainLoop`'s `tst.b FrameReady` | run-ahead in play; a new game frame for the collision lists (`HBS_OK`, `HBL_OK`) |
+| `MJ_SPRITES` | the end of `CopperInt` (the ship and Bits sprites, its `movem`/`rte`) | `SpriteHook`: the same at the addresses it is given; in play then `DJ_SPRITES` (the Force's corners, the sprite bullets) |
+| `MJ_SHIELD` | `UpdateEnemyBullets`' Force `bsr BoxTest` and `movem` | `BulletShield`: the Force's test, then the Bits' (bits stop bullets) |
+| `MJ_SHIPMAP` | `ShipHitsMap`'s `addq.w #6,d1`, `bsr GetMapCell` | `ShipMapHook`: the nose's one point, or two (balanced collisions) |
+| `MJ_LASERMAP` | `UpdateAntiAirLaser`'s `add.w #$E,d1`, `move.w d6,d0` | `LaserMapHook`: in play the scroller's `LaserMap` (balanced collisions) |
+
+Two more, within the engine itself: `HitByShots` and `HitByLasers` jump to `FastHitByShots`
+and `FastHitByLasers`, in the engine's spare bytes before `$5DE4` (*Cheaper collisions*, above).
+The scroller's hooks (the draw lists, the map scan, the bitplanes, the frame) go through
+`DJ_*` (`files.i`), the scroller's jump table, while `DispMode` is set.
 
 `CheatFlags` (one bit per cheat, `CHEATB_*` in `files.i`) and the N key's code (`CheatKeys`,
 called from Level2Int in place of its `cmp.b #$19,d0` for P) stay in the engine's spare disk
 space (`src/cheats.s`).
+
+## Arcade-style options
+
+Three options on the options page change how the game plays, towards the arcade's. They are
+on by default; turned off, the game is the Amiga original's (`level_run.py` and the screen
+comparisons run with them off). They aren't cheats: a game with them goes into the high scores.
+
+- **`bits stop bullets`** (`BitsShield`). The original tests an enemy bullet against the map, the
+  ship and the Force only, so bullets go through the Bits; in the arcade the Bits stop them.
+  `UpdateEnemyBullets`' Force test goes through `MJ_SHIELD` (`BulletShield`): the Force's
+  `BoxTest` as before, then each owned Bit's (its hit position, 7 pixels either side, as
+  `HitByBits` uses against objects). A hit breaks the bullet up, as on the Force.
+- **`balanced collisions`** (`Balanced`), the scenery:
+  - *The ship* tests one point against the map, the nose's line 6 of its 14 (its pixels are on
+    lines 1-12; the map lines up with the drawn scenery exactly): it went 6 lines into a floor,
+    its wide underside showing, and 5 into a ceiling, where only the cockpit is. Now two points
+    on the nose, lines 5 and 8: 4 lines either way (`ShipMapHook`, `MJ_SHIPMAP`).
+  - *The red laser* (the helix, 30 lines) tests its front end's middle only: it went over the
+    cells its top and bottom crossed (a stage 4 trail row, a ceiling turret above the ship's
+    reach), and it starts 62 pixels past the ship, so the cells right in front of the ship were
+    never tested. Now its front end's lines 4 and 25 too, and in the frame it is fired the three
+    columns behind its front end, to the ship (`LaserMap`, through `MJ_LASERMAP`).
+  - *The Force* touches the cell at one point of it and the next in its way (docked, that cell
+    and the one below): it went further into the cells below its point than above, and left
+    those its edges crossed. Now each frame the four corners of its box (`ForceHitbox`) too
+    (`ForceMap`, in the copper interrupt after `UpdateForce`).
+  - The extra points only hit a cell (the map's hit bit, which the blaster turrets take) or clear
+    a destructible one (`Touch`): the laser still ends, and the Force still stops and moves,
+    only as the original's did.
 
 ## Memory during play (512K chip)
 
 | Address | Contents |
 |---|---|
 | `$00000–$000A3` | 68000 vectors |
-| `$000A4–$05DE3` | the engine (code, variables, stack, disk code, file table) |
+| `$000A4–$05DE3` | the engine (code, variables, stack, disk code, file table; `FastHitByShots`/`FastHitByLasers` in its padding at `$5CD8`) |
 | `$05DE4–$05FFF` | the collision lists (`FastHitByShots`, `FastHitByLasers`: the shots and laser segments in use, made once a game frame); the rest free |
 | `$06000–$2D1B9` | the `$6000` graphics block (its last 950 bytes lie under screen A) |
 | `$2D1BA–$48BB9` | the original's screens A and B; in play the scroller's three buffers (`$2D1BA–$4721D`), `SHADOW` and the two rectangle lists (to `$47A3F`), the rest unused |
@@ -461,7 +513,7 @@ space (`src/cheats.s`).
 | up to `$7C3FF` | **free**: one block (on stages 2-8 up to `$73933`) |
 | `$73934–$7C3FF` | in play on stages 2-8: the third shown buffer (`THIRD`, `ThreeBufs` in `scroller.s`) |
 | `$7C400–$7DD95` | in play: the two draw lists, the in-between picture's list, the copper's detour and the scroller's variables (the MFM buffer's place, used only while loading) |
-| `$7DE00–$7FFFF` | in play: the scroller (`scroller.s`, to `$7F46F`) and the sprite bullets' sprite data (`SPRBUF`, `$7F4E0`); loaded to `$7A100` with each level and copied up. On the title: the MFM buffer's end, the high scores' buffer (`$7F400`), the title menu (`$7F600`) |
+| `$7DE00–$7FFFF` | in play: the scroller (`scroller.s`, to `$7F51F`) and the sprite bullets' sprite data (`SPRBUF`, `$7F548`); loaded to `$7A100` with each level and copied up. On the title: the MFM buffer's end, the high scores' buffer (`$7F400`), the title menu (`$7F600`) |
 
 Free above each level in play, up to the draw lists on stage 1 and up to the third buffer on
 the others (`build.py` prints it):
@@ -507,11 +559,13 @@ the credits or the table are typed, must give both screens byte for byte as the 
 the usual way. (That check found the 41st object at `$49D0A`.) `--png DIR` saves the title and options screens.
 
 `tools/level_run.py` (above, *The levels against the original*) runs every level from the
-original files and from the enhanced ones side by side; CI runs 2500 frames of each.
+original files and from the enhanced ones side by side; CI runs 2500 frames of each. It turns
+the sprite bullets and the arcade-style options off, as they change the game or the playfield.
 
 `tools/screen_compare.py` runs a level with the scroller and with the original's drawing code
 side by side and compares the picture shown, through the copper list (CI: stage 1 for 1000
-frames, stage 3 with its vertical scroll for 600). `tools/playthrough.py` plays through deaths,
+frames, stage 3 with its vertical scroll for 600, stage 5 to 3050 frames, through its boss's
+first loop). `tools/playthrough.py` plays through deaths,
 game overs and stage clears and checks that each screen gets the right layout (the scroller on in
 play, the original's on the text screens) and that the copper list is patched and restored.
 
@@ -528,6 +582,10 @@ helix's fix was found this way).
 
 - Played through on an A500 and an A1200 (Dec 2026) with the scroller and 50 Hz; the red helix
   fix and the title's fire button checked on the machine.
+- Dec 2026, on the machine: the sprite bullets; level 5's boss loop (no jump, no missed picture,
+  no black frame at the buffers' reset); the cheaper collisions; the Bits stopping bullets; the
+  balanced collisions (the ship, the red laser on stage 4's trails and stage 1's ceiling
+  turrets, the Force).
 
 - Boots from DF0 on Kickstart 1.3; all 8 stages load (using the stage skip); the high scores
   save and load back.
@@ -538,7 +596,6 @@ helix's fix was found this way).
 
 ## Still to check
 
-- Run-ahead (Dec 2026) on the machines: a play-through, and the raster disk on the busy stages
-  (3, 5 and 7) to see how much 50 Hz there is with the display's own DMA, which `timing.py`
-  leaves out.
+- The raster disk on the busy stages (3, 5 and 7), with the sprite bullets on and off, to see how
+  much 50 Hz there is with the display's own DMA, which `timing.py` leaves out.
 - Booting from DF1 with Kickstart 2.0+ (WinUAE).
