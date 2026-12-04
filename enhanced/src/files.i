@@ -61,6 +61,8 @@ MJ_INSERT       equ     RES_ORG+102     ; ObjInsert (jmp): but not the spare
 MJ_SPRITES      equ     RES_ORG+108     ; CopperInt's end (jmp): the enemy bullets' sprites
 MJ_SHIELD       equ     RES_ORG+114     ; UpdateEnemyBullets (jsr): the Force's BoxTest, then
                                         ;  the Bits' (BitsShield); pops d3-d4/a3
+MJ_SHIPMAP      equ     RES_ORG+120     ; ShipHitsMap (jsr): its GetMapCell - the nose, or
+                                        ;  two points (ShipBox)
 DISP_ORG        equ     $7DE00          ; the scroller (scroller.s), in play only: past the
 DISP_LIMIT      equ     $80000          ;  draw lists, in the MFM buffer's, the high scores'
                                         ;  and the title menu's places (all free in play)

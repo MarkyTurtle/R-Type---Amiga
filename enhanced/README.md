@@ -402,6 +402,7 @@ the typing at once.
 | `stage skip key n` | off / on | N in play ends the stage, as killing the boss does (not on stage 8) |
 | `sprite bullets` | on / off | the enemy bullets as hardware sprites (not a cheat) |
 | `bits stop bullets` | on / off | the Bits stop the enemy bullets, as in the arcade (the Amiga original's let them through); not a cheat |
+| `balanced ship box` | on / off | the ship hits the scenery at two points on its nose, 4 lines in either way (the original's one point: 6 lines into a floor, 5 into a ceiling); not a cheat |
 | `sound effect` | 00–13 | fire plays it |
 | `exit` | | back to the title (fire) |
 

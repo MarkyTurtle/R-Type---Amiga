@@ -2188,8 +2188,9 @@ ShipHitsMap:
                 beq.b   .01850
                 movem.w (ShipPos).l,d0-d1
                 add.w   #$12,d0
-                addq.w  #$6,d1
-                bsr.w   GetMapCell
+                jsr     (MJ_SHIPMAP).l              ; (enhanced, in place of addq.w #6,d1
+                                                    ;  and bsr.w GetMapCell: ShipMapHook -
+                                                    ;  the nose's line 6, or lines 5 and 8)
                 beq.b   .01850
                 jsr     (MJ_SHIPHIT).l              ; (enhanced: invincibility)
 .01850:

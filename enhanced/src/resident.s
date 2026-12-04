@@ -40,6 +40,7 @@
                 jmp     (InsertHook).l
                 jmp     (SpriteHook).l
                 jmp     (BulletShield).l
+                jmp     (ShipMapHook).l
 
 RES_IN_FIRE     equ     4               ; (menu.s: IN_FIRE)
 
@@ -354,11 +355,31 @@ BulletShield:   jsr     (BoxTest).w
                 moveq   #7,d6
                 jmp     (BoxTest).w
 
+; ShipMapHook: ShipHitsMap (jsr), in place of its addq.w #6,d1 and bsr
+; GetMapCell: d0, d1 the ship's x + 18, y.  The original tests one point,
+; the nose's line 6 of the ship's 14 (its pixels are on lines 1-12): it can
+; go 6 lines into a floor, 5 into a ceiling, its wide underside making the
+; floor look worse.  With ShipBox, two points on the nose, lines 5 and 8:
+; 4 lines either way.  Z clear: in a solid cell.
+ShipMapHook:    tst.b   (ShipBox).l
+                bne.b   .two
+                addq.w  #6,d1
+                jmp     (GetMapCell).w
+.two:           movem.w d0-d1,-(a7)
+                addq.w  #5,d1
+                jsr     (GetMapCell).w
+                movem.w (a7)+,d0-d1             ; (the flags as GetMapCell left them)
+                bne.b   .r
+                addq.w  #8,d1
+                jmp     (GetMapCell).w
+.r:             rts
+
 ; SpriteBullets: the enemy bullets as hardware sprites in play (the options
 ; page; on unless it is turned off).  BitsShield: the Bits stop the enemy
 ; bullets, as in the arcade (on unless it is turned off).
 SpriteBullets:  dc.b    $FF
 BitsShield:     dc.b    $FF
+ShipBox:        dc.b    $FF                     ; ShipMapHook's two points (the options page)
                 even
 
 ; LoopWaitHook: MainLoop, in place of its tst.b FrameReady (Z set: go on).
