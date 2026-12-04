@@ -12,19 +12,23 @@ itself is the original's, with:
 - a faster display: the **corkscrew scroller** draws only what changes (a game frame takes about
   half as long), BOBs are clipped at the screen's edges, and the display runs at **50 Hz**. An
   in-between picture goes between the game's 25 Hz frames, and with **run-ahead** there's a new
-  picture in 97-100% of PAL frames on every stage (a third shown buffer on stages 2-8); the
-  enemy bullets can be **hardware sprites**, and the collisions against shots and lasers are
-  cheaper;
+  picture in 98-100% of PAL frames on every stage (a third shown buffer on stages 2-8); the
+  enemy bullets can be **hardware sprites**; cheaper game logic (the collisions, the enemy
+  bullets, the object draws), checked against the original's routines, and the objects' blank
+  rows left out of their blits (below, *More 50 Hz*);
 - **arcade-style options** (on by default, each can be turned off): the Bits stop the enemy
   bullets, and **balanced collisions** with the scenery for the ship, the red laser and the
   Force (below, *Arcade-style options*);
 - fixes: the object pool's hang with all 41 objects in use, and level 5's boss loop (the boss
   jumping for a frame, a missed picture and a black frame at each loop).
 
-Status (Dec 2026): all of this is on `main`, played through on an A500 and an A1200, and the
-latest (the sprite bullets, level 5's loop, the arcade-style options) checked on the machine.
-Next, in `../original/docs/TODO.md` section 7: the rest of *More 50 Hz* (cheaper logic; a
-blitter queue later), then, low priority, the memory optimisations and CD32 pad support.
+Status (4 Dec 2026): all of this is on `main`, played through on an A500 and an A1200; the
+sprite bullets, level 5's loop and the arcade-style options checked on the machine, and the
+cheaper enemy bullets run through on both disks. Stage 3, the busiest, now misses the
+in-between picture in 3 game frames of 990 (22 at the start of the day). Next, in
+`../original/docs/TODO.md` section 7: the raster disk on the machines (how much the display's
+DMA takes), smaller logic savings (the map scan, the other per-object tests); then, low
+priority, the memory optimisations and CD32 pad support. A blitter queue is future work.
 
 ```sh
 python3 -I enhanced/tools/build.py       # -> enhanced/build/rtype.adf
@@ -331,7 +335,9 @@ display now gets a new picture every frame, as in NZS:
   and bottom (stage 3's most drawn, 23 rows, has 10), which the blit covers for nothing. The
   render's `TrimBob` leaves them out, and so the rectangle `Bring` puts back shrinks too: each
   frame's mask looked at once and kept in `TRIM_TAB` (128 entries at `$47D40`, free in play,
-  emptied for each level; a blit of the shift word only, as some objects make, left as it is). The blits 9-20% less over stages 1, 3, 5 and 7, twice a game frame
+  emptied for each level; a blit of the shift word only, as some objects make, left as it is).
+  On every stage (the objects' blits over 2000 game frames): stage 1 10.4% less, 2 5.9%, 3
+  20.5%, 4 12.8%, 5 12.7%, 6 3.8%, 7 9.1%, 8 8.5%. The blits 9-20% less over stages 1, 3, 5 and 7, twice a game frame
   (no blank columns: the frames are as narrow as they can be). The same pictures
   (`screen_compare.py`). Stage 3: 9 -> 3 game frames without an in-between picture, 98.4% of
   PAL frames with a new picture.
@@ -642,7 +648,7 @@ helix's fix was found this way).
   balanced collisions (the ship, the red laser on stage 4's trails and stage 1's ceiling
   turrets, the Force).
 - Dec 2026: the cheaper enemy bullets and object draws (`FastBullets`, the scroller 512 bytes
-  lower), both the normal and the raster disk, run through with no problems.
+  lower), both the normal and the raster disk, run through in WinUAE with no problems.
 
 - Boots from DF0 on Kickstart 1.3; all 8 stages load (using the stage skip); the high scores
   save and load back.
@@ -653,6 +659,8 @@ helix's fix was found this way).
 
 ## Still to check
 
+- The latest disk (4 Dec 2026: `FastForceOrShip`, `TrimBob`, the scroller 768 bytes lower)
+  played through, on a machine or in WinUAE.
 - The raster disk on the busy stages (3, 5 and 7), with the sprite bullets on and off, to see how
   much 50 Hz there is with the display's own DMA, which `timing.py` leaves out.
 - Booting from DF1 with Kickstart 2.0+ (WinUAE).
