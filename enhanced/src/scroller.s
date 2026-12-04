@@ -156,7 +156,8 @@ DrawSY          equ     DrawSX+2                ;  made at (their place in the l
 LoopShift       equ     DrawSY+2                ; added to ScrollX for the buffers' column
 LastSX          equ     LoopShift+2             ;  (a level looping back), ScrollX last time
 BufCol          equ     LastSX+2                ; 2 x the buffers' first column (long)
-VARS_END        equ     BufCol+4
+LaserLast       equ     BufCol+4                ; the red laser's x last frame (LaserMap)
+VARS_END        equ     LaserLast+2
 
 HIDDEN_TILES    equ     2               ; the hidden column's tiles drawn a game frame (13 in 7)
 
@@ -1129,21 +1130,45 @@ SprForce:       lea.l   (CopForceSprites).l,a1
 ; bottom cross: a ceiling turret above the ship's reach, a stage 4 trail
 ; row above or below.  With LaserFull its front end's lines 4 and 25 too:
 ; a solid cell there is marked hit, a destructible one cleared - but the
-; laser goes on (only the middle ends it on a wall, as before).
+; laser goes on (only the middle ends it on a wall, as before).  Just fired,
+; also the three columns behind its front end, top, middle and bottom: the
+; cells right in front of the ship, which its front end starts past.
 LaserMap:       move.b  (LaserFull).l,d0
                 beq.b   .o
-                move.w  d1,-(a7)
-                addq.w  #4,d1
-                bsr.b   .pt
-                move.w  (a7),d1
-                add.w   #25,d1
-                bsr.b   .pt
-                move.w  (a7)+,d1
+                move.w  d1,d3                   ; d3 = its y
+                moveq   #0,d2                   ; d2 = x back from its front end
+                bsr.b   .tb                     ; its front end: top and bottom
+                move.w  d6,d0                   ; just fired? (not where it was last
+                sub.w   d5,d0                   ;  frame, less its speed)
+                cmp.w   LaserLast(pc),d0
+                beq.b   .x
+                moveq   #-16,d0                 ; then the 3 columns of cells behind the
+                tst.w   d5                      ;  front, to the ship, that it was never
+                bpl.b   .f                      ;  in front of: those right ahead of the
+                neg.w   d0                      ;  ship
+.f:             movea.w d0,a0
+.k:             add.w   a0,d2
+                moveq   #14,d4
+                bsr.b   .pt                     ; (the middle too: not ending it)
+                bsr.b   .tb
+                move.w  d2,d0
+                bpl.b   .p
+                neg.w   d0
+.p:             cmp.w   #48,d0
+                bne.b   .k
+.x:             move.w  d6,(LaserLast).l
+                move.w  d3,d1
 .o:             add.w   #$E,d1
                 move.w  d6,d0
                 rts
-.pt:            move.w  d6,d0
+.tb:            moveq   #4,d4                   ; lines 4 and 25 at d2
+                bsr.b   .pt
+                moveq   #25,d4
+.pt:            move.w  d6,d0                   ; the cell at the front end + d2, line d4
                 add.w   d7,d0
+                add.w   d2,d0
+                move.w  d3,d1
+                add.w   d4,d1
                 jsr     (GetMapCell).w
                 beq.b   .r
                 bset.b  #5,(a4)                 ; hit
