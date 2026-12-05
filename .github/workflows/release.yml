@@ -1,0 +1,102 @@
+# Build the disks and make a GitHub release of them.
+#
+# Runs when a version tag is pushed:
+#     git tag v1.0
+#     git push origin v1.0
+# or by hand: Actions > Release > Run workflow, with the tag to make (it is
+# made on the commit the workflow runs on).
+#
+# The release is made as a draft (only you see it): check the notes and the
+# files on the Releases page, then Edit > Publish release.  It holds:
+#   R-Type-enhanced-<tag>.adf         the enhanced game (enhanced/tools/build.py)
+#   R-Type-enhanced-raster-<tag>.adf  the same with the raster-time display
+#   R-Type-original-<tag>.adf         the original game, rebuilt from the sources
+# The full tests run in the Build workflow on every push; here the disks are
+# built the same way and the quick disk and menu tests run on them.
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'The tag for the release (e.g. v1.0)'
+        required: true
+
+permissions:
+  contents: write                # to make the tag and the release
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    env:
+      TAG: ${{ github.event.inputs.tag || github.ref_name }}
+      # the same pinned tools as the Build workflow
+      VASM_REPO: https://github.com/StarWolf3000/vasm-mirror
+      VASM_COMMIT: a13e7e728a3dd5a9ba468bf479119e0bc23e70fd
+      SALVADOR_REPO: https://github.com/emmanuel-marty/salvador
+      SALVADOR_COMMIT: 1662b625a8dcd6f3f7e3491c88840611776533f5
+      VASM: ${{ github.workspace }}/vasm/vasmm68k_mot
+      SALVADOR: ${{ github.workspace }}/salvador/salvador
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Python packages
+        run: pip install --quiet unicorn==2.1.4 amitools==0.9.1 capstone==5.0.7 numpy==2.5.3 machine68k==0.5.2
+
+      - name: Cache vasm
+        id: vasm-cache
+        uses: actions/cache@v4
+        with:
+          path: vasm/vasmm68k_mot
+          key: vasm-${{ env.VASM_COMMIT }}
+
+      - name: Build vasm
+        if: steps.vasm-cache.outputs.cache-hit != 'true'
+        run: |
+          git clone --quiet "$VASM_REPO" vasm
+          git -C vasm checkout --quiet "$VASM_COMMIT"
+          make -C vasm CPU=m68k SYNTAX=mot -j"$(nproc)"
+
+      - name: Cache salvador
+        id: salvador-cache
+        uses: actions/cache@v4
+        with:
+          path: salvador/salvador
+          key: salvador-${{ env.SALVADOR_COMMIT }}
+
+      - name: Build salvador
+        if: steps.salvador-cache.outputs.cache-hit != 'true'
+        run: |
+          git clone --quiet "$SALVADOR_REPO" salvador
+          git -C salvador checkout --quiet "$SALVADOR_COMMIT"
+          make -C salvador -j"$(nproc)"
+
+      - name: Build the disks
+        run: |
+          mkdir -p release
+          python3 -I original/tools/verify.py
+          python3 -I original/tools/build_disk.py --from-source "release/R-Type-original-$TAG.adf"
+          python3 -I enhanced/tools/build.py --raster
+          cp enhanced/build/rtype_raster.adf "release/R-Type-enhanced-raster-$TAG.adf"
+          python3 -I enhanced/tools/build.py
+          python3 -I enhanced/tools/test_disk.py
+          python3 -I enhanced/tools/test_menu.py
+          cp enhanced/build/rtype.adf "release/R-Type-enhanced-$TAG.adf"
+          ls -l release
+
+      - name: Make the release (a draft)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$TAG" release/*.adf \
+            --draft \
+            --target "$GITHUB_SHA" \
+            --title "R-Type enhanced $TAG" \
+            --generate-notes
