@@ -662,6 +662,9 @@ helix's fix was found this way).
   turrets, the Force).
 - Dec 2026: the cheaper enemy bullets and object draws (`FastBullets`, the scroller 512 bytes
   lower), both the normal and the raster disk, run through in WinUAE with no problems.
+- 5 Dec 2026, in WinUAE on an A500, an A500 with 512K more and an A1200 with 2MB chip, both
+  disks: the last optimisations (`FastForceOrShip`, `TrimBob`, the map scan's raw compares,
+  the scroller 1K lower) with no problems, and the blue laser's fix (a Blaster's right half).
 
 - Boots from DF0 on Kickstart 1.3; all 8 stages load (using the stage skip); the high scores
   save and load back.
@@ -672,9 +675,6 @@ helix's fix was found this way).
 
 ## Still to check
 
-- The latest disk (4 Dec 2026: `FastForceOrShip`, `TrimBob`, the map scan's raw compares, the
-  scroller 1K lower)
-  played through, on a machine or in WinUAE.
 - The raster disk on the busy stages (3, 5 and 7), with the sprite bullets on and off, to see how
   much 50 Hz there is with the display's own DMA, which `timing.py` leaves out.
 - Booting from DF1 with Kickstart 2.0+ (WinUAE).
