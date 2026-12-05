@@ -136,6 +136,35 @@ def unit_force_ship(cases=20000):
     return bad
 
 
+def unit_reflect():
+    """ReflectHit (UpdateLasers' test for the blue laser's next solid cell) on level 1's map: a
+    Blaster's animated left cell, its plain right cell, a plain wall; balanced collisions on and
+    off.  -> {setting: [hit or bounce for each]}"""
+    from unicorn.m68k_const import UC_M68K_REG_A1, UC_M68K_REG_D0
+    rs, d = syms('resident.bin.lst'), syms('display.bin.lst')
+    L = Run(1, False, False)
+    g = L.g
+    for f in range(5):
+        L.step()
+    L.w32(g['ReflectBounce'], 0x70024E75)               # (here: a bounce returns d0 = 2)
+    stub = 0x7FF00                                      # jsr (DJ_REFLECT).l; moveq #1,d0; rts
+    L.u.mem_write(stub, bytes.fromhex('4EB9') + (layout()['DISP_ORG'] + 78).to_bytes(4, 'big') +
+                  bytes.fromhex('70014E75'))
+    L.w8(rs['DispMode'], 0xFF)
+    row = L.r32(0x48BFA + 2 * 4)                        # the map's row 2: a Blaster at column $70
+    left = row + 0x70 * 2
+    L.w16(left + 2, 0x8057)                             # its right half, as its routine sets it
+    wall = next(row + c * 2 for c in range(1, 0x60)
+                if L.r16(row + c * 2) & 0x8000 and not L.r16(row + c * 2) & 0x4000
+                and not L.r16(row + c * 2 - 2) & 0x4000)
+    out = {}
+    for bal in (0xFF, 0):
+        L.w8(rs['Balanced'], bal)
+        out[bal] = [('hit', 'bounce')[(L.call(stub, [(UC_M68K_REG_A1, a)])[UC_M68K_REG_D0] & 0xFF) - 1]
+                    for a in (left, left + 2, wall)]
+    return out
+
+
 if __name__ == '__main__':
     args = [a for a in sys.argv[1:] if not a.startswith('--')]
     frames = 2500
@@ -146,6 +175,11 @@ if __name__ == '__main__':
     u = unit_force_ship()
     print('HitByForceOrShip, 20000 random boxes: %s' % ('the same' if not u else 'DIFFERENT in %d, e.g. %s' % (len(u), u[:3])))
     bad += len(u) > 0
+    r = unit_reflect()
+    want = {0xFF: ['hit', 'hit', 'bounce'], 0: ['hit', 'bounce', 'bounce']}
+    print('ReflectHit (a Blaster left, right, a wall): balanced on %s, off %s: %s'
+          % (r[0xFF], r[0], 'as it should' if r == want else 'WRONG'))
+    bad += r != want
     for n in [int(a) for a in args] or range(1, 9):
         for setting, what in ((False, 'options off'), (True, 'bits stop bullets, full weapons')):
             r = run(n, frames, setting)

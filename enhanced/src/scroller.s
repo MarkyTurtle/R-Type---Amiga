@@ -93,6 +93,7 @@ raster          macro
                 jmp     (LaserMap).l            ; DJ_LASER
                 jmp     (FastBullets).l         ; DJ_BULLETS (UpdateEnemyBullets)
                 jmp     (FastForceOrShip).l     ; DJ_FORCESHIP (HitByForceOrShip)
+                jmp     (ReflectHit).l          ; DJ_REFLECT (UpdateLasers)
 
 PR_BYTES        equ     42              ; a plane's line: 20 words fetched, 1 hidden
 PF_LINE         equ     4*PR_BYTES      ; a line, 168
@@ -1435,6 +1436,30 @@ FastForceOrShip:
                 move.w  (ShipHitboxH).w,d6
                 movem.w d0-d1/d6,(FC_SX).l
                 rts
+
+;==============================================================================
+; ReflectHit: UpdateLasers (jsr, DJ_REFLECT), the blue reflect laser's next
+; cell a1 solid.  The original: an animated cell (bit 14) is hit (bit 13)
+; and stops the laser; any other bounces it.  But a Blaster (level 1's
+; guns in the map) is two cells, the left one animated and the right one
+; plain solid, and its routine takes a hit on either: the blue laser
+; bounced off its right half, doing nothing (shots, the red laser and the
+; Force do hit it).  With balanced collisions a solid cell with an animated
+; one to its left is hit as well.  Return: hit (UpdateLasers marks the cell
+; and stops the laser); a bounce goes on at ReflectBounce.
+;==============================================================================
+ReflectHit:
+                btst.b  #$6,(a1)                ; animated: hit (as the original)
+                bne.b   .hit
+                tst.b   (Balanced).l
+                beq.b   .bounce
+                tst.b   (DispMode).l
+                beq.b   .bounce
+                btst.b  #$6,-2(a1)              ; a Blaster's right half: hit
+                bne.b   .hit
+.bounce:        addq.l  #4,a7
+                jmp     (ReflectBounce).w
+.hit:           rts
 
 ; LaserMap: resident.s's LaserMapHook in play (DJ_LASER), in place of
 ; UpdateAntiAirLaser's add.w #$E,d1 and move.w d6,d0 before it tests its

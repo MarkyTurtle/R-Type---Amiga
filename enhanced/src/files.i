@@ -92,6 +92,9 @@ DJ_BULLETS      equ     DISP_ORG+66     ; UpdateEnemyBullets (jmp): in play Fast
 DJ_FORCESHIP    equ     DISP_ORG+72     ; HitByForceOrShip (jmp): in play FastForceOrShip,
                                         ;  the same tests, the Force's and the ship's boxes
                                         ;  worked out once (again after an interrupt)
+DJ_REFLECT      equ     DISP_ORG+78     ; UpdateLasers' animated-cell test (jsr): in play
+                                        ;  ReflectHit (with balanced collisions a Blaster's
+                                        ;  right half stops the blue laser too)
 DRAW_LISTS      equ     $7C000          ; in play: the draw lists (from just under the MFM
                                         ;  buffer's place, used only while loading; 1K
                                         ;  lower since FastBullets, Dec 2026)

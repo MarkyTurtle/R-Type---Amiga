@@ -2619,10 +2619,15 @@ UpdateLasers:
                 adda.l  (a3)+,a1
                 btst.b  #$7,(a1)
                 beq.b   .01cf8
-                btst.b  #$6,(a1)
-                beq.b   .01cf0
+                jsr     (DJ_REFLECT).l              ; (enhanced, in place of btst #6,(a1)
+                                                    ;  and beq .01cf0: in play ReflectHit,
+                                                    ;  scroller.s - a Blaster's right half
+                                                    ;  is hit too, with balanced collisions)
                 bset.b  #$5,(a1)
                 bra.b   .01d0e
+ReflectBounce   equ     *                           ; (enhanced: ReflectHit goes on here for a
+                ifeq    ReflectBounce               ;  bounce; the ifeq only so that
+                endc                                ;  game_syms.i has it)
 .01cf0:
                 moveq   #2,d0                       ; sound: reflect laser bounce
                 bsr.w   PlaySound

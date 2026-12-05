@@ -512,6 +512,7 @@ reaches them through jump tables at `RES_ORG` and `MENU_ORG` (`MJ_*` in `files.i
 | `MJ_SHIELD` | `UpdateEnemyBullets`' Force `bsr BoxTest` and `movem` | `BulletShield`: the Force's test, then the Bits' (bits stop bullets); in play `FastBullets` does these itself |
 | `MJ_SHIPMAP` | `ShipHitsMap`'s `addq.w #6,d1`, `bsr GetMapCell` | `ShipMapHook`: the nose's one point, or two (balanced collisions) |
 | `MJ_LASERMAP` | `UpdateAntiAirLaser`'s `add.w #$E,d1`, `move.w d6,d0` | `LaserMapHook`: in play the scroller's `LaserMap` (balanced collisions) |
+| `DJ_REFLECT` | `UpdateLasers`' `btst #6,(a1)`, `beq` (the blue laser's next solid cell) | the scroller's `ReflectHit`: a Blaster's right half is hit too (balanced collisions) |
 
 Two more, within the engine itself: `HitByShots` and `HitByLasers` jump to `FastHitByShots`
 and `FastHitByLasers`, in the engine's spare bytes before `$5DE4` (*Cheaper collisions*, above).
@@ -550,6 +551,12 @@ comparisons run with them off). They aren't cheats: a game with them goes into t
     and the one below): it went further into the cells below its point than above, and left
     those its edges crossed. Now each frame the four corners of its box (`ForceHitbox`) too
     (`ForceMap`, in the copper interrupt after `UpdateForce`).
+  - *The blue reflect laser* (5 Dec 2026): it is stopped and does damage at an animated cell
+    (bit 14) and bounces off any other solid one. But a Blaster (level 1's guns in the ceiling
+    and floor) is two cells, only the left one animated, and its routine takes a hit on either:
+    a blue laser into its right half bounced off doing nothing, so one hit in the middle killed
+    it or not by a pixel or two. Now a solid cell with an animated one to its left is hit too
+    (`ReflectHit`, `DJ_REFLECT`, in place of `UpdateLasers`' test).
   - The extra points only hit a cell (the map's hit bit, which the blaster turrets take) or clear
     a destructible one (`TouchCell`): the laser still ends, and the Force still stops and moves,
     only as the original's did.
