@@ -13,10 +13,12 @@ jobs:
   build:
     runs-on: ubuntu-latest
     env:
-      # vasm (Volker Barthelmann / Frank Wille), from the GitHub mirror,
-      # pinned so builds stay reproducible
-      VASM_REPO: https://github.com/StarWolf3000/vasm-mirror
-      VASM_COMMIT: a13e7e728a3dd5a9ba468bf479119e0bc23e70fd
+      # vasm (Volker Barthelmann / Frank Wille) 2.0f, from its official release. While the
+      # official download area returns 404, the Internet Archive's copy of the same
+      # tarball is used (the GitHub mirror used before was emptied at the author's request).
+      VASM_RELEASE: 2.0f
+      VASM_URL: http://sun.hasenbraten.de/vasm/release/vasm.tar.gz
+      VASM_ARCHIVE: https://web.archive.org/web/20260903181534id_/http://sun.hasenbraten.de/vasm/release/vasm.tar.gz
       # salvador (Emmanuel Marty), the ZX0 packer, pinned the same way
       SALVADOR_REPO: https://github.com/emmanuel-marty/salvador
       SALVADOR_COMMIT: 1662b625a8dcd6f3f7e3491c88840611776533f5
@@ -32,13 +34,14 @@ jobs:
         uses: actions/cache@v4
         with:
           path: vasm/vasmm68k_mot
-          key: vasm-${{ env.VASM_COMMIT }}
+          key: vasm-${{ env.VASM_RELEASE }}-release
 
       - name: Build vasm
         if: steps.vasm-cache.outputs.cache-hit != 'true'
         run: |
-          git clone --quiet "$VASM_REPO" vasm
-          git -C vasm checkout --quiet "$VASM_COMMIT"
+          curl -fsSL --retry 2 -o vasm.tar.gz "$VASM_URL" \
+            || curl -fsSL --retry 3 -o vasm.tar.gz "$VASM_ARCHIVE"
+          tar -xzf vasm.tar.gz
           make -C vasm CPU=m68k SYNTAX=mot -j"$(nproc)"
 
       - name: Assemble and verify against the original files
